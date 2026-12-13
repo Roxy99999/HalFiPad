@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>label</key>
+			<string>✯ 边框颜色</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>0</integer>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>batteryColorMode</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>◦ 默认</string>
+				<string>◦ 动态（随电量变色）</string>
+				<string>◦ 静态</string>
+			</array>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>✯ 充电</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>* 请先在「设置-电池」中关闭系统自带百分比。</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 隐藏指示器</string>
+			<key>key</key>
+			<string>hideChargingIndicator</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 仅在控制中心显示百分比 *</string>
+			<key>key</key>
+			<string>percentChargingCC</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>✯ 百分比</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>需先关闭「仅在控制中心显示百分比」。</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 在状态栏隐藏</string>
+			<key>key</key>
+			<string>hideStockPercent</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>电池</string>
+</dict>
+</plist>

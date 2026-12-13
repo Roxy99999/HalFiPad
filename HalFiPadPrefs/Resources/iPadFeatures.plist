@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>items</key>
+	<array>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 网格状后台</string>
+			<key>key</key>
+			<string>newSwitcher</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 画中画</string>
+			<key>key</key>
+			<string>pictureInPicture</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>✯ Dock 设置</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ iPad 式 Dock</string>
+			<key>key</key>
+			<string>ipadDock</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>iPadDockID</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 应用内 Dock</string>
+			<key>key</key>
+			<string>inAppDock</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>InAppID</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 最近使用的应用</string>
+			<key>key</key>
+			<string>recentApp</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>RecentAppID</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>✯ 应用样式</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>⚠ 部分应用需开启分屏/侧滑，或仅在 iPad 样式下生效。</string>
+			<key>id</key>
+			<string>AppID</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 分屏/侧滑</string>
+			<key>key</key>
+			<string>iPadMultitask</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>SplitViewID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSegmentCell</string>
+			<key>default</key>
+			<integer>1</integer>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>screenMode</string>
+			<key>detail</key>
+			<string>PSListItemsController</string>
+			<key>validValues</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+			</array>
+			<key>validTitles</key>
+			<array>
+				<string>◦ iPad 样式</string>
+				<string>◦ 普通</string>
+			</array>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+	</array>
+	<key>title</key>
+	<string>iPad 功能</string>
+</dict>
+</plist>
