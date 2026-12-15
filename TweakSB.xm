@@ -162,21 +162,20 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
 //    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
 //
-// 本版做法（3.9.17）—— 沿用用户「从屏幕外沿路径滑入/滑出」思路，按实测反馈修正三点：
-//  依据：横屏控制中心里状态栏沿原生轨迹从屏幕外过渡进来/出去；背景模糊盖住常驻状态栏，滑入不突兀。
-//        状态栏在屏幕外天然不可见 → 不需要 alpha 淡入淡出，从根上绕开反复播放。
-//  1) 位置（竖屏）：修正「起点不够高 + 缓拖上下晃」——不再照抄原生 contentTransform（它带 C2 弹簧
-//     回弹，缓拖会抖）。改为按进度 p 自己算平滑垂直路径：p=0 起点抬到屏幕外上方 200pt，p→1 平滑回到
-//     正常位置；并清掉 layer 上原生 transform 动画 + disableActions，杜绝 presentation/model 打架。
-//     （横屏不用动这边：仍跟随原生 contentTransform，只叠加缩放。）
-//  2) 缩放（摒弃回弹，从小到大不夸张）：去掉 3.9.16 的中间 1.07 过冲，改单调 f(p)：
-//       进入 p:0→1 => s: 0.91(屏幕外) → 1(正常)；退出 p:1→0 => 1 → 0.91。smoothstep 平滑，天然对称。
-//  3) statusBarAlpha 恒为 1（常显）：可见性靠位移，不参与动画。_updateAlpha 让 bar.alpha 跟随它绕过门槛。
-//  4) 展开态固定（时间/信号/WiFi/电池齐全、不冒小电池）、屏蔽原生变形过程动画，同前。
-//  5) leading 常驻副本全程 alpha=0，全程只留控制中心这一条状态栏，无双份。
-//  6) 关闭动画修复保留（dismissAnimated 只认用户开关）。常驻状态栏的事本版不动，之后单独做。
+// 本版做法（3.9.18）—— 按用户新要求：去掉所有缩放与缓动，竖屏改「纯垂直、线性跟手」从屏幕外滑入：
+//  依据：状态栏在屏幕外天然不可见，屏幕外那一段不需要淡入淡出 / 缓动 / 缩放等任何效果；
+//        用户要的是「跟手」——手指动多少状态栏就动多少，线性 1:1，而不是 smoothstep 那种「门槛式」缓动。
+//  1) 位置（竖屏）：p=0 抬到正常位置上方 lift(200pt，完全在屏幕外)，随进度 p 线性滑回 p=1 的正常位置
+//     （ty=0，与原生完全展开态自然衔接 —— 「两段动画并存、相和谐」）。纯线性 ty = -lift*(1-p)，
+//     不用 smoothstep：缓拖也 1:1 跟手，不会顿在门槛、不会过冲回弹；退出 p:1→0 自动反向滑出屏幕外。
+//  2) 缩放：全部去掉。竖屏 transform 只有垂直平移(tx=0, scale=1)；横屏完全交还原生（不叠加缩放）。
+//  3) 清掉 layer 上原生 transform 动画 + disableActions，杜绝 presentation/model 打架导致缓拖晃动。
+//  4) statusBarAlpha 恒为 1（常显）：可见性靠位移，不参与动画，从根上避开反复播放。
+//  5) 展开态固定（时间/信号/WiFi/电池齐全、不冒小电池）、屏蔽原生变形过程动画，同前。
+//  6) leading 常驻副本全程 alpha=0，全程只留控制中心这一条状态栏，无双份。
+//  7) 关闭动画修复保留（dismissAnimated 只认用户开关）。常驻状态栏的事本版不动，之后单独做。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 a缩放值*100 b拿到bar
+//  格式 P(1=StatusBar provider) p进度*100 i交互 a垂直偏移pt(负=屏幕外上方) b拿到bar
 //       u_updateAlpha调用次数 l leading副本alpha*100 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
@@ -243,14 +242,7 @@ static BOOL HFCCAnimEnabled(void) {
 // 保存系统「最新」的过渡状态对象，供动画块与 _updateContentTransform 读取实时进度。
 static id gHFCCTransState = nil;
 
-// 3.9.17 缩放曲线：单调「从小到大」，去掉中段过冲，平滑不夸张。
-// f(0)=0.91（屏幕外起点）→ f(1)=1.0（原生正常大小），smoothstep 平滑；退出 p:1→0 自动反向。
-static double HFCCTransformScale(double p) {
-    if (p < 0) p = 0;
-    if (p > 1) p = 1;
-    double e = p * p * (3.0 - 2.0 * p);     // smoothstep 0→1
-    return 0.91 + (1.0 - 0.91) * e;         // 0.91 → 1.0 单调
-}
+// 3.9.18：已去掉所有缩放 / 缓动 —— 竖屏只做线性垂直位移，屏幕外那一段不叠加任何额外动画。
 
 // 3.9.17：竖屏起点抬升距离（pt）。p=0 时状态栏位于正常位置上方这么多（完全在屏幕外），p→1 归零。
 // 横屏返回 0 —— 横屏沿用原生下拉轨迹，不动。
@@ -407,13 +399,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         //    不再做 alpha 淡入淡出，从根上避开反复播放。_updateAlpha hook 让 bar.alpha 跟随它。
         HFCCSetDoubleIfChanged(header, @selector(statusBarAlpha), @selector(setStatusBarAlpha:), 1.0);
 
-        // 3) transform 不在这里写：位置轨迹由原生 contentTransform 提供，缩放在 _updateContentTransform 里叠加。
-        double sc = HFCCTransformScale(pc);
+        // 3) transform 不在这里写：竖屏位置由 _updateContentTransform 按进度纯线性写；此处仅采样诊断。
+        (void)pc;
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
         gHFDiagInter = inter ? 1 : 0;
         gHFDiagBar = 1;
-        gHFDiagA = (int)(sc * 100.0);
         HFCCDiagFlush(NO);
     };
     // CCUIAnimation 是私有类：用 objc_getClass + objc_msgSend，避免链接器强引用类符号
@@ -455,31 +446,25 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
     }
     HFCCDiagFlush(NO);
 }
-// 3.9.17：
-//  竖屏——不再照抄原生 contentTransform（它带 C2 弹簧回弹，缓拖时会上下晃）。改为按进度 p 自己算
-//         一条平滑垂直路径：起点在屏幕外上方 lift，随 p 平滑回到 0（正常位置）；缩放 s 单调 0.91→1。
-//         并清掉 layer 上原生挂的 transform 动画 + disableActions，杜绝 presentation/model 打架。
-//  横屏——保持原生下拉轨迹不动，只叠加缩放（用户要求横屏不用动这边）。
+// 3.9.18：用户要求——屏幕外那一段不加任何动画，纯线性跟手滑动；去掉所有缩放/缓动/回弹。
+//  竖屏——只做一条线性垂直位移：ty = -lift*(1-p)。p=0 时在屏幕外上方 lift，p 上升时 1:1 跟手线性下滑，
+//         p=1 时 ty=0 正好落在原生完全展开位置（与原生段无缝衔接）。缓拖也严格线性跟随，不顿不晃。
+//         无缩放(a=d=1)、无 smoothstep、无过冲回弹。清掉 layer 上原生 transform 动画 + disableActions，
+//         杜绝 presentation/model 打架——位移完全由这一处线性写入。
+//  横屏——完全交还原生（%orig 的结果），不叠加任何东西，用户要求横屏不用动。
 - (void)_updateContentTransform {
     %orig;
     if (!HFCCAnimEnabled()) return;
+    double lift = HFCCStartLift();
+    if (lift <= 0.0) return;                       // 横屏：完全用原生，不写 transform
     CCUIStatusBar *b = self.statusBar;
     if (![b isKindOfClass:[UIView class]]) return;
     double p = HFCCLiveProgress();
-    double s = HFCCTransformScale(p);
-    double lift = HFCCStartLift();
 
-    CGAffineTransform target;
-    if (lift > 0.0) {
-        // 竖屏：自定义平滑垂直位移（只依赖进度 p，不用抖动的原生 ty）
-        double e = p * p * (3.0 - 2.0 * p);        // smoothstep
-        CGFloat ty = -lift * (1.0 - e);             // p=0 → -lift（屏幕外上方），p=1 → 0
-        target = CGAffineTransformMake(s, 0, 0, s, 0, ty);
-    } else {
-        // 横屏：原生位移轨迹 + 缩放，不动
-        target = CGAffineTransformScale(b.transform, s, s);
-    }
-
+    // 纯线性跟手：屏幕外起点 lift → 原生终点 0，无缓动无缩放。
+    CGFloat ty = -lift * (1.0 - p);
+    CGAffineTransform target = CGAffineTransformMakeTranslation(0, ty);
+    gHFDiagA = (int)ty;
     if (!CGAffineTransformEqualToTransform(b.transform, target)) {
         [CATransaction begin];
         [CATransaction setDisableActions:YES];
@@ -487,6 +472,7 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         b.transform = target;
         [CATransaction commit];
     }
+    HFCCDiagFlush(NO);
 }
 %end
 
