@@ -147,78 +147,91 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 }
 %end
 
-// ============ CC 状态栏过程动画（不动表层状态栏；只接管控制中心自己的 CCUIStatusBar） ============
-// 目标（非全面屏 + 精简手势顶部下拉控制中心，iOS 15.4.1）：
-//  1) 不动桌面/应用表层状态栏（overlayLeadingStatusBar / 系统状态栏）的任何逻辑，交还系统原生；
-//  2) 屏蔽右上角电池/图标在 compact<->expanded 之间的过渡过程动画：把 CCUIStatusBar 内部固定为
-//     展开态（leadingAlpha=1、expandedTrailingAlpha=1、compactTrailingAlpha=0、compactScaleTransform=I、
-//     expandedStatusBarTranslation=0、leadingState/trailingState=1），不再做联动变形；
-//  3) 控制中心自己的状态栏整体透明度随下拉进度、按与按钮相同的门槛渐显渐隐（(p-0.88)/0.07），
-//     并带细微收缩/回弹（scale 0.94~1.0，非交互吸附时 CASpringAnimation 300/22）；
+// ============ CC 状态栏过程动画（只动控制中心的「叠加动画层」，不碰状态栏自身逻辑） ============
+// 关键认识（iOS 15.4.1 反编译）：
+//  - 桌面/应用表层状态栏：由 overlay 的 setOverlayStatusBarHidden -> wantsHostStatusBarHidden 原生收起，
+//    以及 overlayLeadingStatusBar(compactLeadingStatusBar) 由 StatusBar provider 原生 alpha=1-progress 淡出。
+//    这一层一律不碰。
+//  - 控制中心自己的状态栏（CCUIHeaderPocketView.statusBar，CCUIStatusBar）内部有两套图：
+//      compact 态（右上角小电池 compactTrailingAlpha）与 expanded 态（左时间 leadingAlpha / 右信号电池 expandedTrailingAlpha）。
+//    原生在状态切换时通过 _addStatusBarStateAnimationToBatch / _addStatusBarAlphaAnimationToBatch 往动画批次里加过程动画，
+//    于是下拉时先冒出 compact 小电池、到门槛再「变形」成展开态——这就是要屏蔽的「电池/图标的过程动画」。
+//  - 原生按钮(sensorStatusViewAlpha)与头部其它元素，是在 animationBatchForTransitionState 里
+//    用 _baseC2AnimationParametersForTransitionState + presentationProgress 门槛 (p-0.88)/0.07 驱动的；
+//    CCUIHeaderPocketView._updateAlpha 会把 statusBar.alpha = contentAlphaMultiplier * additional * statusBarAlpha，
+//    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
+//    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
+//
+// 本版做法（3.9.6）：
+//  1) 删除全部直接改状态栏的代码：不再 hook setOverlayStatusBarHidden、不再 hook _updateAlpha、
+//     不再全局覆写 CCUIStatusBar 的 leadingState/trailingState。状态栏的时间/电池/图标永远由系统自己显示，不会消失。
+//  2) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画（compact<->expanded 变形过程）。
+//  3) 在 StatusBar provider 的 animationBatchForTransitionState 里（每次下拉/上滑/松手状态更新都会调用）
+//     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
+//       - 状态栏内部固定为展开态（leadingState/trailingState=1、leadingAlpha=1、expandedTrailingAlpha=1、
+//         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
+//       - header.statusBarAlpha = clamp((presentationProgress - 0.88) / 0.07) → 与按钮门槛逐帧同步渐显渐隐；
+//       - 在原生 header.contentTransform（保留原生下拉位置轨迹）基础上乘 0.94+0.06*f 的缩放 →
+//         下拉/收起跟随、松手由 C2 弹簧自然回弹；完全展开 f=1 即原生稳态。
 //  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
-// 诊断：把状态摘要写入偏好域 hfCCDiag，设置页「CC 动画诊断」一行可见（隐根无 syslog）。
-//  格式 P(1=StatusBar provider,2=SlideUp) p进度*100 i交互 f透明度*100 b拿到bar u_updateAlpha次数
-//       o setOverlayStatusBarHidden 参数 s statusBarMode g gesturesMode e 错误计数
+//  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
+// 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
+//  格式 P(1=StatusBar provider) p进度*100 i交互 f门槛alpha*100 a原生statusBarAlpha*100 b拿到bar
+//       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
-- (double)leadingAlpha;
-- (double)compactTrailingAlpha;
-- (double)expandedTrailingAlpha;
-- (double)expandedStatusBarTranslation;
-- (CGAffineTransform)compactScaleTransform;
-- (void)setLeadingAlpha:(double)arg1;
-- (void)setCompactTrailingAlpha:(double)arg1;
-- (void)setExpandedTrailingAlpha:(double)arg1;
-- (void)setExpandedStatusBarTranslation:(double)arg1;
-- (void)setCompactScaleTransform:(CGAffineTransform)arg1;
+@property(nonatomic) unsigned long long leadingState;
+@property(nonatomic) unsigned long long trailingState;
+@property(nonatomic) double leadingAlpha;
+@property(nonatomic) double compactTrailingAlpha;
+@property(nonatomic) double expandedTrailingAlpha;
+@property(nonatomic) double expandedStatusBarTranslation;
+@property(nonatomic) CGAffineTransform compactScaleTransform;
 @end
 
 @interface CCUIHeaderPocketView : UIView
 @property(readonly, nonatomic) CCUIStatusBar *statusBar;
-@property(nonatomic) double contentAlphaMultiplier;
-@property(nonatomic) double sensorStatusViewAlpha;
 @property(nonatomic) double statusBarAlpha;
-- (void)_updateAlpha;
+@property(nonatomic) CGAffineTransform contentTransform;
 @end
 
 @interface CCUIOverlayTransitionState : NSObject
-@property(readonly, nonatomic) double clampedPresentationProgress;
 @property(readonly, nonatomic) double presentationProgress;
-@property(readonly, nonatomic) double snappedPresentationProgress;
+@property(readonly, nonatomic) double clampedPresentationProgress;
 @property(readonly, nonatomic, getter=isInteractive) BOOL interactive;
+@end
+
+@interface CCUIAnimation : NSObject
++ (id)animationWithParameters:(id)arg1 animations:(void (^)(void))arg2;
+@end
+
+@interface CCUIAnimationBatch : NSObject
+- (void)addAnimation:(id)arg1;
 @end
 
 @interface CCUIOverlayStatusBarPresentationProvider : NSObject
 @property(nonatomic, weak) id viewProvider;
-- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
-@end
-
-@interface CCUIOverlaySlideUpPresentationProvider : NSObject
-@property(nonatomic, weak) id viewProvider;
++ (id)_baseC2AnimationParametersForTransitionState:(id)arg1;
+- (void)_addStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2;
+- (void)_addStatusBarAlphaAnimationToBatch:(id)arg1 transitionState:(id)arg2;
+- (void)_addReducedMotionStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2;
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
 @end
 
 @interface CCUIModularControlCenterOverlayViewController : UIViewController
-- (id)overlayHeaderView;
-- (UIView *)overlayLeadingStatusBar;
-- (void)setOverlayStatusBarHidden:(BOOL)arg1;
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2;
 @end
 
-static __weak CCUIStatusBar *gHFCCBar = nil;
-static CGFloat gHFCCF = 0.0;
-static CGFloat gHFCCLastP = -1.0;
-
 // ---- 临时诊断（写入偏好域，设置页直读；不动日志） ----
 static double gHFDiagLast = 0;
-static int gHFDiagProv = 0, gHFDiagUpd = 0, gHFDiagOv = -1, gHFDiagBar = -1;
+static int gHFDiagProv = 0, gHFDiagUpd = 0, gHFDiagBar = -1, gHFDiagA = -1;
 static int gHFDiagInter = -1, gHFDiagF = -1, gHFDiagP = -1, gHFDiagErr = 0;
 static void HFCCDiagFlush(BOOL force) {
     double now = CACurrentMediaTime();
     if (!force && now - gHFDiagLast < 0.25) return;
     gHFDiagLast = now;
-    NSString *s = [NSString stringWithFormat:@"P%d p%d i%d f%d b%d u%d o%d s%ld g%ld e%d",
-        gHFDiagProv, gHFDiagP, gHFDiagInter, gHFDiagF, gHFDiagBar, gHFDiagUpd, gHFDiagOv,
+    NSString *s = [NSString stringWithFormat:@"P%d p%d i%d f%d a%d b%d u%d s%ld g%ld e%d",
+        gHFDiagProv, gHFDiagP, gHFDiagInter, gHFDiagF, gHFDiagA, gHFDiagBar, gHFDiagUpd,
         (long)statusBarMode, (long)gesturesMode, gHFDiagErr];
     CFPreferencesSetValue(CFSTR("hfCCDiag"), (__bridge CFStringRef)s, CFSTR("com.hius.HalFiPadPrefs"),
                           kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
@@ -226,134 +239,97 @@ static void HFCCDiagFlush(BOOL force) {
 }
 
 static BOOL HFCCAnimEnabled(void) {
-    // 不再依赖 statusBarMode：控制中心状态栏动画与系统状态栏样式模式无关
     return enabled && isCCStatusbar;
 }
 
-// 从 provider 或 overlay VC 拿到控制中心自己的状态栏视图
-static CCUIStatusBar *HFCCStatusBarView(id ctx) {
-    id vp = ctx;
-    if ([ctx respondsToSelector:@selector(viewProvider)]) {
-        id p = [ctx viewProvider];
-        if (p) vp = p;
+// 从 provider 的 viewProvider 拿到 CC 头部口袋视图（内含控制中心自己的状态栏）
+static CCUIHeaderPocketView *HFCCHeaderFromProvider(id provider) {
+    id vp = nil;
+    if ([provider respondsToSelector:@selector(viewProvider)]) {
+        vp = ((id (*)(id, SEL))objc_msgSend)(provider, @selector(viewProvider));
     }
-    if (![vp respondsToSelector:@selector(overlayHeaderView)]) return nil;
-    id header = [vp overlayHeaderView];
-    if (![header respondsToSelector:@selector(statusBar)]) return nil;
-    id bar = [header statusBar];
-    return [bar isKindOfClass:[UIView class]] ? (CCUIStatusBar *)bar : nil;
+    if (!vp || ![vp respondsToSelector:@selector(overlayHeaderView)]) return nil;
+    id h = ((id (*)(id, SEL))objc_msgSend)(vp, @selector(overlayHeaderView));
+    if (![h isKindOfClass:[UIView class]]) return nil;
+    return (CCUIHeaderPocketView *)h;
 }
 
-// 只在值变化时写 double，避免每帧重复触发布局
-static void HFCCSetDouble(UIView *bar, SEL getSel, SEL setSel, double val) {
-    if (![bar respondsToSelector:setSel]) return;
-    if ([bar respondsToSelector:getSel]) {
-        double cur = ((double (*)(id, SEL))objc_msgSend)(bar, getSel);
+static void HFCCSetDoubleIfChanged(id obj, SEL getSel, SEL setSel, double val) {
+    if (![obj respondsToSelector:setSel]) return;
+    if ([obj respondsToSelector:getSel]) {
+        double cur = ((double (*)(id, SEL))objc_msgSend)(obj, getSel);
         double d = cur - val;
         if (d < 0) d = -d;
         if (d < 0.0001) return;
     }
-    ((void (*)(id, SEL, double))objc_msgSend)(bar, setSel, val);
+    ((void (*)(id, SEL, double))objc_msgSend)(obj, setSel, val);
 }
 
-// 把状态栏内部固定为“展开态”，压掉 compact<->expanded 电池/图标联动过程动画
-static void HFCCStaticInternal(CCUIStatusBar *bar) {
-    if (!bar) return;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    HFCCSetDouble(bar, @selector(leadingAlpha), @selector(setLeadingAlpha:), 1.0);
-    HFCCSetDouble(bar, @selector(compactTrailingAlpha), @selector(setCompactTrailingAlpha:), 0.0);
-    HFCCSetDouble(bar, @selector(expandedTrailingAlpha), @selector(setExpandedTrailingAlpha:), 1.0);
-    HFCCSetDouble(bar, @selector(expandedStatusBarTranslation), @selector(setExpandedStatusBarTranslation:), 0.0);
-    if ([bar respondsToSelector:@selector(setCompactScaleTransform:)]) {
-        CGAffineTransform want = CGAffineTransformIdentity;
-        BOOL need = YES;
-        if ([bar respondsToSelector:@selector(compactScaleTransform)]) {
-            CGAffineTransform cur = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(bar, @selector(compactScaleTransform));
-            need = !CGAffineTransformEqualToTransform(cur, want);
+// 往当前动画批次追加状态栏叠加动画：与按钮同参数、同门槛，不改状态栏自身显隐逻辑
+static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
+    if (!provider || !batch || !st) return;
+    if (![st respondsToSelector:@selector(presentationProgress)]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
+    Class cls = object_getClass(provider);
+    id params = nil;
+    SEL psel = @selector(_baseC2AnimationParametersForTransitionState:);
+    if ([cls respondsToSelector:psel]) {
+        params = ((id (*)(id, SEL, id))objc_msgSend)((id)cls, psel, st);
+    }
+    if (!params) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
+
+    void (^animBlock)(void) = ^{
+        CCUIHeaderPocketView *header = HFCCHeaderFromProvider(provider);
+        CCUIStatusBar *bar = header ? [header statusBar] : nil;
+        if (![bar isKindOfClass:[UIView class]]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
+        double p = ((double (*)(id, SEL))objc_msgSend)(st, @selector(presentationProgress));
+        BOOL inter = NO;
+        if ([st respondsToSelector:@selector(isInteractive)]) {
+            inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
-        if (need) ((void (*)(id, SEL, CGAffineTransform))objc_msgSend)(bar, @selector(setCompactScaleTransform:), want);
-    }
-    [CATransaction commit];
-}
+        CGFloat f = (CGFloat)((p - 0.88) / 0.07);
+        if (f < 0) f = 0;
+        if (f > 1) f = 1;
 
-static void HFCCAddSpring(UIView *v, NSString *key, CGFloat from, CGFloat to) {
-    if (!v.layer) return;
-    CASpringAnimation *a = [CASpringAnimation animationWithKeyPath:key];
-    a.fromValue = @(from);
-    a.toValue = @(to);
-    a.mass = 1.0;
-    a.stiffness = 300.0;
-    a.damping = 22.0;
-    a.initialVelocity = 0.0;
-    a.duration = [a settlingDuration];
-    [v.layer addAnimation:a forKey:[@"hfCC_" stringByAppendingString:key]];
-}
-
-// 把状态栏整体设到 f(0~1)：alpha=f，scale=0.94+0.06f；非交互切换时从呈现层值弹性过渡
-static void HFCCSetBar(CGFloat f, BOOL animated) {
-    if (f < 0) f = 0;
-    if (f > 1) f = 1;
-    CGFloat oldF = gHFCCF;
-    gHFCCF = f;
-    CCUIStatusBar *bar = gHFCCBar;
-    if (!bar) return;
-    CGFloat fromA = oldF, fromS = 0.94 + 0.06 * oldF;
-    if (animated && bar.layer) {
-        CALayer *pl = (CALayer *)[bar.layer presentationLayer];
-        if (pl) {
-            fromA = pl.opacity;
-            CGFloat m11 = pl.transform.m11;
-            if (m11 > 0.05 && m11 < 2.0) fromS = m11;
+        // 1) 内部固定展开态：屏蔽 compact 小电池与 compact<->expanded 变形过程动画
+        if ([bar respondsToSelector:@selector(setLeadingState:)])
+            ((void (*)(id, SEL, unsigned long long))objc_msgSend)(bar, @selector(setLeadingState:), 1ULL);
+        if ([bar respondsToSelector:@selector(setTrailingState:)])
+            ((void (*)(id, SEL, unsigned long long))objc_msgSend)(bar, @selector(setTrailingState:), 1ULL);
+        HFCCSetDoubleIfChanged(bar, @selector(leadingAlpha), @selector(setLeadingAlpha:), 1.0);
+        HFCCSetDoubleIfChanged(bar, @selector(compactTrailingAlpha), @selector(setCompactTrailingAlpha:), 0.0);
+        HFCCSetDoubleIfChanged(bar, @selector(expandedTrailingAlpha), @selector(setExpandedTrailingAlpha:), 1.0);
+        HFCCSetDoubleIfChanged(bar, @selector(expandedStatusBarTranslation), @selector(setExpandedStatusBarTranslation:), 0.0);
+        if ([bar respondsToSelector:@selector(setCompactScaleTransform:)]) {
+            CGAffineTransform tf = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(bar, @selector(compactScaleTransform));
+            if (!CGAffineTransformEqualToTransform(tf, CGAffineTransformIdentity))
+                ((void (*)(id, SEL, CGAffineTransform))objc_msgSend)(bar, @selector(setCompactScaleTransform:), CGAffineTransformIdentity);
         }
-    }
-    CGFloat targetS = 0.94 + 0.06 * f;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    bar.alpha = f;
-    bar.transform = CGAffineTransformMakeScale(targetS, targetS);
-    [CATransaction commit];
-    HFCCStaticInternal(bar);
-    if (animated && bar.layer) {
-        CGFloat da = f - fromA;
-        if (da < 0) da = -da;
-        CGFloat ds = targetS - fromS;
-        if (ds < 0) ds = -ds;
-        if (da > 0.01) HFCCAddSpring(bar, @"opacity", fromA, f);
-        if (ds > 0.005) HFCCAddSpring(bar, @"transform.scale", fromS, targetS);
-    }
-}
 
-// 由进度算门槛透明度（与系统按钮/头部元素一致的 0.88→0.95 门槛）
-static CGFloat HFCCAlphaForProgress(double p) {
-    // 若系统把 snapped 做 0/1 门槛：snapped 到位直接 1；否则用连续门槛
-    CGFloat f = (CGFloat)((p - 0.88) / 0.07);
-    if (f < 0) f = 0;
-    if (f > 1) f = 1;
-    return f;
-}
+        // 2) 整体显隐：走 header.statusBarAlpha，由原生 _updateAlpha 与按钮 sensorStatusViewAlpha 同步合成
+        ((void (*)(id, SEL, double))objc_msgSend)(header, @selector(setStatusBarAlpha:), (double)f);
 
-// CC 状态栏显隐：保持原函数语义（让系统正常隐藏桌面/应用表层状态栏），
-// 但控制中心自己的状态栏 alpha 由我们按进度接管（不动 overlayLeadingStatusBar）
-%hook CCUIModularControlCenterOverlayViewController
-- (void)setOverlayStatusBarHidden:(BOOL)arg1 {
-    %orig;
-    if (!HFCCAnimEnabled()) return;
-    gHFDiagOv = arg1 ? 1 : 0;
-    CCUIStatusBar *bar = [[self overlayHeaderView] statusBar];
-    if ([bar isKindOfClass:[UIView class]]) gHFCCBar = bar;
-    if (!arg1) {
-        // 准备呈现：进度归零，状态栏先隐藏，等下拉进度随按钮渐显
-        gHFCCF = 0.0;
-        gHFCCLastP = -1.0;
-        HFCCSetBar(0.0, NO);
+        // 3) 细微收缩/回弹：乘在原生 contentTransform 上（保留原生下拉位置轨迹）
+        CGFloat s = 0.94 + 0.06 * f;
+        CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
+        bar.transform = CGAffineTransformScale(base, s, s);
+
+        gHFDiagProv = 1;
+        gHFDiagP = (int)(p * 100.0);
+        gHFDiagInter = inter ? 1 : 0;
+        gHFDiagF = (int)(f * 100.0);
+        gHFDiagBar = 1;
+        gHFDiagUpd++;
+        gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
+        HFCCDiagFlush(NO);
+    };
+    id anim = [CCUIAnimation animationWithParameters:params animations:animBlock];
+    if (anim && [batch respondsToSelector:@selector(addAnimation:)]) {
+        ((void (*)(id, SEL, id))objc_msgSend)(batch, @selector(addAnimation:), anim);
     } else {
-        gHFCCF = 0.0;
-        HFCCSetBar(0.0, NO);
+        gHFDiagErr++;
+        HFCCDiagFlush(NO);
     }
-    HFCCDiagFlush(YES);
 }
-%end
 
 // CC StatusBar —— 保留关闭动画修复：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
@@ -363,48 +339,15 @@ static CGFloat HFCCAlphaForProgress(double p) {
 }
 %end
 
-// 状态栏容器透明度/缩放：原生 _updateAlpha 会用 statusBarAlpha(恒1) 覆写，这里改回我们的 f
-%hook CCUIHeaderPocketView
-- (void)_updateAlpha {
-    %orig;
-    if (!enabled || !isCCStatusbar) return;
-    CCUIStatusBar *bar = [self statusBar];
-    if (![bar isKindOfClass:[UIView class]]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
-    gHFCCBar = bar;
-    gHFDiagUpd++;
-    gHFDiagBar = 1;
-    [CATransaction begin];
-    [CATransaction setDisableActions:YES];
-    bar.alpha = gHFCCF;
-    CGFloat s = 0.94 + 0.06 * gHFCCF;
-    CGAffineTransform tf = CGAffineTransformMakeScale(s, s);
-    if (!CGAffineTransformEqualToTransform(bar.transform, tf)) bar.transform = tf;
-    [CATransaction commit];
-    HFCCStaticInternal(bar);
-    HFCCDiagFlush(NO);
-}
-%end
-
-// 控制中心状态栏内部状态固定为展开态（压掉 compact<->expanded 变形/过渡动画）
-%hook CCUIStatusBar
-- (NSUInteger)leadingState {
-    if (HFCCAnimEnabled()) return 1;
-    return %orig;
-}
-- (NSUInteger)trailingState {
-    if (HFCCAnimEnabled()) return 1;
-    return %orig;
-}
-%end
-
-// 状态栏呈现提供器（顶部下拉，StatusBar 样式）：按进度门槛驱动状态栏整体渐显渐隐
+// 状态栏呈现提供器（顶部下拉，StatusBar 样式）：
+// 压掉原生状态切换/分段 alpha 的过程动画，改为往批次追加我们自己的叠加动画
 %hook CCUIOverlayStatusBarPresentationProvider
 - (void)_addStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2 {
-    if (HFCCAnimEnabled()) return;   // 压掉 leadingState/trailingState 过程动画
+    if (HFCCAnimEnabled()) return;
     %orig;
 }
 - (void)_addStatusBarAlphaAnimationToBatch:(id)arg1 transitionState:(id)arg2 {
-    if (HFCCAnimEnabled()) return;   // 压掉三路 alpha 的联动过程动画
+    if (HFCCAnimEnabled()) return;
     %orig;
 }
 - (void)_addReducedMotionStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2 {
@@ -414,52 +357,7 @@ static CGFloat HFCCAlphaForProgress(double p) {
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
     if (HFCCAnimEnabled()) {
-        gHFDiagProv = 1;
-        CCUIStatusBar *bar = HFCCStatusBarView(self);
-        if (bar) gHFCCBar = bar;
-        gHFDiagBar = bar ? 1 : 0;
-        if ([arg1 respondsToSelector:@selector(clampedPresentationProgress)]) {
-            CCUIOverlayTransitionState *st = (CCUIOverlayTransitionState *)arg1;
-            double p = st.clampedPresentationProgress;
-            BOOL inter = [arg1 respondsToSelector:@selector(isInteractive)] ? st.interactive : YES;
-            CGFloat f = HFCCAlphaForProgress(p);
-            gHFCCLastP = p;
-            gHFDiagP = (int)(p * 100);
-            gHFDiagInter = inter ? 1 : 0;
-            gHFDiagF = (int)(f * 100);
-            HFCCSetBar(f, !inter);
-            HFCCDiagFlush(f <= 0.001 || f >= 0.999);
-        } else {
-            gHFDiagErr++;
-        }
-    }
-    return batch;
-}
-%end
-
-// 兜底：SlideUp 样式（底部上滑样式 provider）也按同一进度门槛驱动
-%hook CCUIOverlaySlideUpPresentationProvider
-- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
-    id batch = %orig;
-    if (HFCCAnimEnabled()) {
-        gHFDiagProv = 2;
-        CCUIStatusBar *bar = HFCCStatusBarView(self);
-        if (bar) gHFCCBar = bar;
-        gHFDiagBar = bar ? 1 : 0;
-        if ([arg1 respondsToSelector:@selector(clampedPresentationProgress)]) {
-            CCUIOverlayTransitionState *st = (CCUIOverlayTransitionState *)arg1;
-            double p = st.clampedPresentationProgress;
-            BOOL inter = [arg1 respondsToSelector:@selector(isInteractive)] ? st.interactive : YES;
-            CGFloat f = HFCCAlphaForProgress(p);
-            gHFCCLastP = p;
-            gHFDiagP = (int)(p * 100);
-            gHFDiagInter = inter ? 1 : 0;
-            gHFDiagF = (int)(f * 100);
-            HFCCSetBar(f, !inter);
-            HFCCDiagFlush(f <= 0.001 || f >= 0.999);
-        } else {
-            gHFDiagErr++;
-        }
+        HFCCAddStatusBarAnim(self, batch, arg1);
     }
     return batch;
 }
@@ -1556,6 +1454,7 @@ static void updatePrefs() {
         updatePrefs();
         if (enabled && isCCStatusbar) {
             gHFDiagProv = 0; gHFDiagP = -1; gHFDiagF = -1; gHFDiagInter = -1;
+            gHFDiagA = -1; gHFDiagBar = -1; gHFDiagUpd = 0; gHFDiagErr = 0;
             HFCCDiagFlush(YES);
         }
         CFNotificationCenterAddObserver(
