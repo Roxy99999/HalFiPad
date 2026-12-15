@@ -170,13 +170,13 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
 //       - 状态栏内部固定为展开态（leadingState/trailingState=1、leadingAlpha=1、expandedTrailingAlpha=1、
 //         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
-//       - header.statusBarAlpha = clamp((presentationProgress - 0.88) / 0.07) → 与按钮门槛逐帧同步渐显渐隐；
-//       - 在原生 header.contentTransform（保留原生下拉位置轨迹）基础上乘 0.94+0.06*f 的缩放 →
-//         下拉/收起跟随、松手由 C2 弹簧自然回弹；完全展开 f=1 即原生稳态。
+//       - 常驻显示：header.statusBarAlpha 恒为 1（不再按按钮门槛压 alpha，避免拉动中途整条状态栏消失）；
+//       - 在原生 header.contentTransform（保留原生下拉位置轨迹）基础上，在按钮门槛段 0.88→1.0 内
+//         做一次 1 → 0.94 → 1 的细微收缩回弹，松手由 C2 弹簧自然收敛；完全展开即原生稳态。
 //  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
 //  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 f门槛alpha*100 a原生statusBarAlpha*100 b拿到bar
+//  格式 P(1=StatusBar provider) p进度*100 i交互 f缩放*100 a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
@@ -282,9 +282,9 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         if ([st respondsToSelector:@selector(isInteractive)]) {
             inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
-        CGFloat f = (CGFloat)((p - 0.88) / 0.07);
-        if (f < 0) f = 0;
-        if (f > 1) f = 1;
+        CGFloat t = (CGFloat)((p - 0.88) / 0.12);
+        if (t < 0) t = 0;
+        if (t > 1) t = 1;
 
         // 1) 内部固定展开态：屏蔽 compact 小电池与 compact<->expanded 变形过程动画
         if ([bar respondsToSelector:@selector(setLeadingState:)])
@@ -301,18 +301,18 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
                 ((void (*)(id, SEL, CGAffineTransform))objc_msgSend)(bar, @selector(setCompactScaleTransform:), CGAffineTransformIdentity);
         }
 
-        // 2) 整体显隐：走 header.statusBarAlpha，由原生 _updateAlpha 与按钮 sensorStatusViewAlpha 同步合成
-        ((void (*)(id, SEL, double))objc_msgSend)(header, @selector(setStatusBarAlpha:), (double)f);
+        // 2) 常驻显示：整体 alpha 恒为 1（不再用按钮门槛把 alpha 压到 0，避免拉动中途时间/电池/图标消失）
+        ((void (*)(id, SEL, double))objc_msgSend)(header, @selector(setStatusBarAlpha:), 1.0);
 
-        // 3) 细微收缩/回弹：乘在原生 contentTransform 上（保留原生下拉位置轨迹）
-        CGFloat s = 0.94 + 0.06 * f;
+        // 3) 细微收缩/回弹：按钮出现的门槛段 (0.88→1.0) 内 1 → 0.94 → 1，乘在原生 contentTransform 上（保留轨迹）
+        CGFloat s = 1.0 - 0.24 * t * (1.0 - t);
         CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
         bar.transform = CGAffineTransformScale(base, s, s);
 
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
         gHFDiagInter = inter ? 1 : 0;
-        gHFDiagF = (int)(f * 100.0);
+        gHFDiagF = (int)(s * 100.0);
         gHFDiagBar = 1;
         gHFDiagUpd++;
         gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
