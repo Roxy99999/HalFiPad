@@ -185,6 +185,9 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    实现：hook 系统算 header 位移的 _headerViewTransformForTransitionState:，在它的返回值上叠加
 //    ty -= lift*(1-p)：p=0 起点抬高 lift，p=1 严格归零精确衔接展开位置；下拉与收起共用同一数值、天然对称。
 //    因为叠加发生在系统自己的位移计算里，全程只有系统一个写入者，不存在抢写闪烁。
+// 3.9.22（常驻状态栏）：竖屏下拦截 setOverlayStatusBarHidden:YES，系统不再隐藏桌面/App
+//    顶部那条常驻状态栏；CC 自己那条状态栏及 3.9.21 的动画完全不动，两条同时可见。
+//    横屏不拦（用户要求横屏排除），保持原生行为。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
 //  格式 P(1=StatusBar provider) p进度*100 i交互 f当前叠加抬升pt a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
@@ -350,6 +353,18 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 
 // CC StatusBar —— 保留关闭动画修复：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
+// 3.9.22：常驻状态栏常显（仅竖屏）
+// 系统下拉/收起控制中心时会调 setOverlayStatusBarHidden:YES，经 delegate 的
+// wantsHostStatusBarHidden: 把桌面/App 顶部那条状态栏藏掉。竖屏下直接吞掉这个 YES，
+// 系统就永远不会隐藏常驻栏；CC 自己那条状态栏和 3.9.21 的动画完全不动。
+// 横屏不拦（用户要求横屏排除），照旧走原生。
+- (void)setOverlayStatusBarHidden:(BOOL)arg1 {
+    if (arg1 && HFCCAnimEnabled()) {
+        UIInterfaceOrientation o = [[UIApplication sharedApplication] statusBarOrientation];
+        if (!UIInterfaceOrientationIsLandscape(o)) return;
+    }
+    %orig(arg1);
+}
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2 {
     if (!isCCAnimation) arg1 = 0;
     %orig(arg1, arg2);
