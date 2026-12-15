@@ -162,24 +162,21 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
 //    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
 //
-// 本版做法（3.9.6）：
-//  1) 删除全部直接改状态栏的代码：不再 hook setOverlayStatusBarHidden、不再 hook _updateAlpha、
-//     不再全局覆写 CCUIStatusBar 的 leadingState/trailingState。状态栏的时间/电池/图标永远由系统自己显示，不会消失。
-//     同时让叠加的 leading 副本(overlayLeadingStatusBar)不再显示，避免与常驻状态栏双份重叠。
-//  2) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画（compact<->expanded 变形过程）。
-//  3) 在 StatusBar provider 的 animationBatchForTransitionState 里（每次下拉/上滑/松手状态更新都会调用）
-//     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
-//       - 状态栏内部固定为展开态（leadingState/trailingState=1、leadingAlpha=1、expandedTrailingAlpha=1、
-//         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
-//       - 轨迹恢复 3.9.7 的 contentTransform 跟随（其退出阶段被验证最自然），并叠加 0.88→1.0 内
-//         1 → 0.94 → 1 的细微收缩回弹；
-//       - CC 内部状态栏 statusBarAlpha 与按钮同门槛 0.88->0.95 渐显渐隐（fa），
-//         同时 leading 副本（compactLeadingStatusBar）补全全部部件，下拉途中以 1 常驻显示完整状态栏，
-//         门槛后按 1-fa 淡出、与 CC 展开态状态栏交叉淡入淡出（两者透明度之和恒为 1），全程不消失。
-//  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
-//  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
+// 本版做法（3.9.13）—— 只保留淡入淡出：
+//  1) 动画上彻底简化：进入(下拉)与退出(上滑)都只做纯 alpha 淡入淡出，同一条曲线正反，平滑对称。
+//     去掉下拉位置轨迹跟随(contentTransform)与缩小放大回弹(1→0.94→1)，状态栏固定在最终位置。
+//  2) 修复「下拉时状态栏时间/右侧图标消失」的真正根因：
+//     原生 _updateAlpha 里 statusBar.alpha = contentAlphaMultiplier × additional × statusBarAlpha，
+//     下拉中段 contentAlphaMultiplier 门槛接近 0，把 CC 状态栏压成透明（之前只设 statusBarAlpha 无效）。
+//     现在 hook _updateAlpha，%orig 后让 statusBar.alpha 直接跟随 statusBarAlpha(我们按进度设的淡入值)，
+//     绕过 contentAlphaMultiplier 门槛；statusBarAlpha 由 CCUIAnimation 的 C2 参数逐帧插值 → 平滑淡入淡出。
+//  3) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画；内部固定为展开态（leadingState/trailingState=1、
+//     leadingAlpha=1、expandedTrailingAlpha=1、compactTrailingAlpha=0、translation=0、compactScaleTransform=I）。
+//  4) leading 常驻副本补全全部部件（时间/信号/运营商/WiFi/电池），与 CC 状态栏按淡入值互补(1-fa)交叉，
+//     两者之和恒为 1，下拉全程顶部都有完整状态栏。
+//  5) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 f缩放*100 a实际statusBarAlpha*100 b拿到bar（e 错误）
+//  格式 P(1=StatusBar provider) p进度*100 i交互 f淡入值*100 a实际statusBarAlpha*100 b拿到bar（e 错误）
 //       u叠加动画执行次数 l leading副本alpha*100 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
@@ -196,6 +193,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @property(readonly, nonatomic) CCUIStatusBar *statusBar;
 @property(nonatomic) double statusBarAlpha;
 @property(nonatomic) CGAffineTransform contentTransform;
+- (void)_updateAlpha;
 @end
 
 @interface CCUIOverlayTransitionState : NSObject
@@ -223,7 +221,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @end
 
 // ---- 临时诊断（写入偏好域，设置页直读；不动日志） ----
-static CGFloat gHFCCScale = 1.0;   // 当前缓存的状态栏缩放，用于抵消原生 _updateContentTransform 的重复写回
+static double gHFCCFade = 1.0;   // 当前淡入值（statusBarAlpha 目标），_updateAlpha 让 bar.alpha 跟随它
 static double gHFDiagLast = 0;
 static int gHFDiagProv = 0, gHFDiagUpd = 0, gHFDiagBar = -1, gHFDiagA = -1;
 static int gHFDiagInter = -1, gHFDiagF = -1, gHFDiagP = -1, gHFDiagErr = 0, gHFDiagLeadP = -1;
@@ -352,22 +350,16 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
             inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
         (void)prevP;
-        // 统一用 clampedPresentationProgress，和 leading 副本的透明度公式严格同步
+        // 纯淡入淡出：进入(p 上升)淡入、退出(p 下降)淡出，同一条曲线正反，平滑对称。
+        // 用 clampedPresentationProgress；下拉前 30% 完成淡入，保证下拉途中状态栏完整不消失。
         double pc = p;
         if ([st respondsToSelector:@selector(clampedPresentationProgress)]) {
             pc = ((double (*)(id, SEL))objc_msgSend)(st, @selector(clampedPresentationProgress));
         }
-        // 与按钮 sensorStatusViewAlpha 完全相同的门槛 (0.88 -> 0.95) 做交叉淡入淡出：
-        //  - 门槛前（下拉途中）：CC 内部状态栏 alpha=0，顶部由 leading 副本（已补全全部部件）常驻显示完整状态栏；
-        //  - 门槛后：CC 展开态状态栏随按钮渐显，同时 leading 副本按 1-fa 渐隐（两者 alpha 之和恒为 1）。
-        // 顶部任何阶段都有一条完整状态栏可见，不会再出现整体消失。
-        CGFloat fa = (CGFloat)((pc - 0.88) / 0.07);
+        CGFloat fa = (CGFloat)(pc / 0.30);
         if (fa < 0) fa = 0;
         if (fa > 1) fa = 1;
-        // 细微收缩/回弹的段：门槛后 (0.88 -> 1.0)
-        CGFloat t = (CGFloat)((pc - 0.88) / 0.12);
-        if (t < 0) t = 0;
-        if (t > 1) t = 1;
+        gHFCCFade = fa;
 
         // 1) 内部固定展开态：屏蔽 compact 小电池与 compact<->expanded 变形过程动画
         if ([bar respondsToSelector:@selector(setLeadingState:)])
@@ -384,20 +376,16 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
                 ((void (*)(id, SEL, CGAffineTransform))objc_msgSend)(bar, @selector(setCompactScaleTransform:), CGAffineTransformIdentity);
         }
 
-        // 2) 透明度：退出保持常显(与 3.9.7 退出动画一致)；进入按反向渐显，不再瞬间冒出
+        // 2) 只保留淡入淡出：设 statusBarAlpha（由 CCUIAnimation 的 C2 参数驱动平滑插值）；
+        //    _updateAlpha hook 会让 bar.alpha 直接跟随它，绕过 contentAlphaMultiplier 门槛，
+        //    修复下拉途中状态栏（时间/信号/WiFi/电池）整体消失。
+        // 3) 不再改 bar.transform：去掉下拉轨迹跟随与缩小放大回弹，状态栏固定在最终位置。
         HFCCSetDoubleIfChanged(header, @selector(statusBarAlpha), @selector(setStatusBarAlpha:), (double)fa);
-
-        // 3) 轨迹：恢复 3.9.7 的 contentTransform 跟随轨迹（退出阶段被验证完美），进入沿同一条轨迹反向滑入；
-        //    叠加 0.88->1.0 内 1 -> 0.94 -> 1 的细微收缩回弹
-        CGFloat s = 1.0 - 0.24 * t * (1.0 - t);
-        gHFCCScale = s;
-        CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
-        bar.transform = CGAffineTransformScale(base, s, s);
 
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
         gHFDiagInter = inter ? 1 : 0;
-        gHFDiagF = (int)(s * 100.0);
+        gHFDiagF = (int)(fa * 100.0);
         gHFDiagBar = 1;
         gHFDiagUpd++;
         gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
@@ -419,27 +407,33 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
     }
 }
 
-// 原生 _updateContentTransform 会在布局/拖动期间重复把 statusBar.transform 写回基础 contentTransform，
-// 把我们的收缩缩放覆盖掉，缓慢滑动时表现为状态栏尺寸来回跳（闪）。
-// 这里每次原生同步完后再把缓存的缩放补回去（无动画写回，不干扰正在进行的 spring 动画）。
+// 原生 _updateAlpha 会把 bar.alpha = contentAlphaMultiplier × additional × statusBarAlpha。
+// 下拉中段 contentAlphaMultiplier 门槛接近 0，会把 CC 状态栏压成透明（时间/图标消失）。
+// 这里 %orig 后让 bar.alpha 直接跟随 statusBarAlpha（我们按进度设的淡入值），绕过该门槛。
+// 不禁用隐式动画：让 CCUIAnimation 的 C2 弹簧参数驱动 bar.alpha 平滑淡入/淡出（对称）。
 %hook CCUIHeaderPocketView
+- (void)_updateAlpha {
+    %orig;
+    if (!HFCCAnimEnabled()) return;
+    CCUIStatusBar *b = self.statusBar;
+    if (![b isKindOfClass:[UIView class]]) return;
+    double sa = ((double (*)(id, SEL))objc_msgSend)(self, @selector(statusBarAlpha));
+    double d = b.alpha - sa;
+    if (d < 0) d = -d;
+    if (d > 0.001) b.alpha = sa;
+}
+// 位置固定：原生 _updateContentTransform 让状态栏跟随下拉轨迹移动/缩放，
+// 按用户要求「跟随免了、缩小放大免了」，%orig 后把 transform 固定回 identity。
 - (void)_updateContentTransform {
     %orig;
     if (!HFCCAnimEnabled()) return;
-    CGFloat sc = gHFCCScale;
-    if (sc < 0.001 || sc > 1.5) sc = 1.0;
-    if (sc < 0.9999 || sc > 1.0001) {
-        CCUIStatusBar *b = self.statusBar;
-        if ([b isKindOfClass:[UIView class]]) {
-            CGAffineTransform base = self.contentTransform;
-            CGAffineTransform tf = CGAffineTransformScale(base, sc, sc);
-            if (!CGAffineTransformEqualToTransform(b.transform, tf)) {
-                [CATransaction begin];
-                [CATransaction setDisableActions:YES];
-                b.transform = tf;
-                [CATransaction commit];
-            }
-        }
+    CCUIStatusBar *b = self.statusBar;
+    if (![b isKindOfClass:[UIView class]]) return;
+    if (!CGAffineTransformEqualToTransform(b.transform, CGAffineTransformIdentity)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        b.transform = CGAffineTransformIdentity;
+        [CATransaction commit];
     }
 }
 %end
@@ -485,7 +479,7 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         if (arg1 && [arg1 respondsToSelector:@selector(clampedPresentationProgress)]) {
             pc = ((double (*)(id, SEL))objc_msgSend)(arg1, @selector(clampedPresentationProgress));
         }
-        double fa = (pc - 0.88) / 0.07;
+        double fa = pc / 0.30;
         if (fa < 0) fa = 0;
         if (fa > 1) fa = 1;
         gHFDiagLeadP = (int)((1.0 - fa) * 100.0);
