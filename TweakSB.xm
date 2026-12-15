@@ -43,8 +43,10 @@ double HomeBarPortraitAlpha, HomeBarLandscapeAlpha;
 static BOOL HFIsLandscape(void) {
     UIApplication *app = [UIApplication sharedApplication];
     UIInterfaceOrientation o = [app statusBarOrientation];
-    if (o == UIInterfaceOrientationUnknown && @available(iOS 13.0, *)) {
-        o = (UIInterfaceOrientation)[[[app keyWindow] windowScene] interfaceOrientation];
+    if (@available(iOS 13.0, *)) {
+        if (o == UIInterfaceOrientationUnknown) {
+            o = (UIInterfaceOrientation)[[[app keyWindow] windowScene] interfaceOrientation];
+        }
     }
     if (o == UIInterfaceOrientationUnknown) {
         CGRect b = [[UIScreen mainScreen] bounds];
