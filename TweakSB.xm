@@ -145,21 +145,26 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 }
 %end
 
-// Fix CC Status Bar Overlay
+// CC 状态栏显隐 / 收起动画：解除屏蔽，交还系统原生。
+// 原生 CCUIHeaderPocketView._updateAlpha 用同一个下拉进度乘数(contentAlphaMultiplier
+// × additionalContentAlphaMultiplier)同时驱动状态栏与按钮透明度，自带门槛与渐显，
+// CCUIStatusBar 另有 compactScaleTransform 负责收缩回弹。之前两处 hook 把这条链掐断：
+//  1) setOverlayStatusBarHidden 条件 return 吞掉系统隐藏调用，状态栏该隐不隐；
+//  2) dismissAnimated 按状态栏/手势模式强制 arg1=0，上滑放手直接跳过动画。
+// 现在 1) 纯透传，2) 只认用户「控制中心动画」开关，让原生接管同步/门槛/收缩。
+
+// Fix CC Status Bar Overlay —— 透传，不再拦截系统隐藏调用
 %hook CCUIModularControlCenterOverlayViewController
 - (void)setOverlayStatusBarHidden:(BOOL)arg1 {
-    if (!isCCStatusbar || statusBarMode == 0) return;
     %orig;
 }
 %end
 
-// CC StatusBar
+// CC StatusBar —— 回到原版：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2 {
-    if ((isCCStatusbar && (gesturesMode == 4 || statusBarMode == 0)) || !isCCAnimation) {
-        arg1 = 0;
-    }
-    %orig;
+    if (!isCCAnimation) arg1 = 0;
+    %orig(arg1, arg2);
 }
 %end
 
