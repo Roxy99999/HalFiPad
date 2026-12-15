@@ -87,6 +87,10 @@
 	<integer>0</integer>
 	<key>roundAppDock</key>
 	<integer>0</integer>
+	<key>dockWidthReduce</key>
+	<integer>0</integer>
+	<key>dockHeightReduce</key>
+	<integer>0</integer>
 	<key>appSwitcherRound</key>
 	<integer>0</integer>
 

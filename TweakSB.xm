@@ -39,6 +39,8 @@ typedef struct SBIconCoordinate {
 @end
 
 NSInteger screenRound, appDockRound, appSwitcherRound;
+// Dock 背景板宽/高缩小档位：0=关闭(让背景延伸修复生效)，每档在原生基础上缩小 1pt
+NSInteger dockWidthReduce, dockHeightReduce;
 NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
 
@@ -234,6 +236,12 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @interface CCUIModularControlCenterOverlayViewController : UIViewController
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2;
 @end
+
+// Dock 三项门控：圆角/宽/高 全 0 → 前作者的「修复 dock 背景延伸」代码生效（dock 方形/常规）；
+// 任一项非 0 → 该修复代码失效，改由自定义圆角 + 宽高缩小接管；三项全回 0 → 修复自动恢复。
+static BOOL HFDockCustomActive(void) {
+    return !(appDockRound == 0 && dockWidthReduce == 0 && dockHeightReduce == 0);
+}
 
 static BOOL HFCCAnimEnabled(void) {
     return enabled && isCCStatusbar;
@@ -934,15 +942,35 @@ int applicationDidFinishLaunching;
 @end
 
 
+// 3.9.26 —— 前作者的「修复 dock 背景延伸」= 把背景板裁成方形(clipsToBounds + 直角)。
+// 现在由圆角/宽/高三项统一门控：全 0 → 修复生效(dock 方形/现状)；任一项非 0 → 修复失效，
+// 改按设置应用圆角与宽高缩小；三项全回 0 → 修复自动恢复。
 %hook SBDockView
 -(void)layoutSubviews {
     %orig;
-    if (enabled) {
-        UIView *bgView = MSHookIvar<UIView *>(self, "_backgroundView");
-        if (bgView) {
-            bgView._continuousCornerRadius = appDockRound;
-            bgView.clipsToBounds = YES;
-        }
+    if (!enabled) return;
+    UIView *bgView = MSHookIvar<UIView *>(self, "_backgroundView");
+    if (!bgView) return;
+
+    if (!HFDockCustomActive()) {
+        // 三项全 0：原修复代码生效，背景板裁成方形直角
+        bgView._continuousCornerRadius = 0;
+        bgView.layer.cornerRadius = 0;
+        bgView.clipsToBounds = YES;
+        return;
+    }
+
+    // 任一项非 0：修复失效，按自定义值应用圆角 + 宽/高缩小(每档 1pt，居中收缩)
+    bgView.clipsToBounds = YES;
+    bgView._continuousCornerRadius = (double)appDockRound;
+    bgView.layer.cornerRadius = (CGFloat)appDockRound;
+    if (dockWidthReduce > 0 || dockHeightReduce > 0) {
+        CGRect f = bgView.frame;
+        f.origin.x += (CGFloat)dockWidthReduce / 2.0;
+        f.origin.y += (CGFloat)dockHeightReduce / 2.0;
+        f.size.width  -= (CGFloat)dockWidthReduce;
+        f.size.height -= (CGFloat)dockHeightReduce;
+        bgView.frame = f;
     }
 }
 %end
@@ -1446,6 +1474,9 @@ static void updatePrefs() {
             screenMode = intValueForKey(@"screenMode", prefs);
             screenRound = intValueForKey(@"screenRound", prefs);
             appDockRound = intValueForKey(@"roundAppDock", prefs);
+            // Dock 背景板宽/高缩小档位：0=关闭(让修复生效)，每档 1pt，最多 50 档
+            dockWidthReduce = intValueForKey(@"dockWidthReduce", prefs);
+            dockHeightReduce = intValueForKey(@"dockHeightReduce", prefs);
             appSwitcherRound = intValueForKey(@"appSwitcherRound", prefs);
             HomeBarWidth = intValueForKey(@"homeBarWidth", prefs);
             HomeBarHeight = intValueForKey(@"homeBarHeight", prefs);

@@ -9,6 +9,8 @@
 			<string>◦ Dock 圆角</string>
 			<key>cell</key>
 			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>三项(圆角/宽度/长度)均为 0.0 时：dock 背景方形(原生修复生效)；任一项非 0.0：关闭该修复并应用自定义。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -16,7 +18,7 @@
 			<key>isSegmented</key>
 			<true/>
 			<key>default</key>
-			<real>5.0</real>
+			<real>0.0</real>
 			<key>max</key>
 			<real>30.0</real>
 			<key>min</key>
@@ -27,6 +29,60 @@
 			<string>com.hius.HalFiPadPrefs</string>
 			<key>key</key>
 			<string>roundAppDock</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ Dock 背景宽度缩小</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>0.0：关闭(让背景延伸修复生效)；每 +1.0 缩小 1pt，最多 50pt。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<integer>50</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>dockWidthReduce</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ Dock 背景长度缩小</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<integer>50</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>dockHeightReduce</string>
 			<key>PostNotification</key>
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 		</dict>
