@@ -75,6 +75,8 @@ BOOL isiPadMultitask, isNewGridSwitcher;
 BOOL isEdgeProtect, isHomeBarAutoHide, isHomeBarSB, isHomeBarLS, isHomeBarCustom;
 BOOL isCCStatusbar, isCCGrabber, isCCAnimation, isNoBreadcrumb;
 BOOL isiPXCombination, isReachability, isLSShortcuts, isPadLock;
+// 3.9.21 控制中心状态栏动画起始高度(pt)：竖屏/横屏各自可调，下拉与收起共用同一数值
+double ccStartHeightPortrait, ccStartHeightLandscape;
 
 //Battery Percent - BP
 BOOL isBatteryPercent, isPercentChargingCC;
@@ -162,18 +164,29 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
 //    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
 //
-// 本版做法（3.9.20）—— 用户要求回到 3.9.7 那套稳定机制，再做最小改动：
-//  基线 = 3.9.7：跟随原生 header.contentTransform 轨迹（跟手、从屏幕外滑入）、常驻显示、关 leading 副本。
-//  1) 去掉所有缩放/缓动/回弹：不再有 0.94 收缩回弹，位置完全照抄原生 contentTransform 轨迹。
-//  2) 起点抬高：在该轨迹上叠加一个垂直偏移 ty = -lift*(1-p)，竖屏 lift=120pt(p=0 抬到屏幕外上方，
-//     p→1 线性归零精确衔接原生展开位置)；横屏 lift=0 不动。纯线性依赖实时 p，缓拖也 1:1 跟手。
-//  3) 3.9.20 修闪烁：抬升不再在 animBlock 里写 transform（3.9.19 与原生 _updateContentTransform
-//     每帧互相覆盖 → 文字上下跳/闪现），改由 hook 原生同一个写入点 _updateContentTransform，
-//     %orig 之后在同一帧叠加偏移 —— 全局唯一写入点，不再对抗。
-//  4) 其余同 3.9.7：内部固定展开态、屏蔽原生变形过程动画、statusBarAlpha 恒 1、关 leading 副本、
-//     关闭动画修复(dismissAnimated 只认用户开关)。不自己算绝对路径。
+// 本版做法（3.9.6）：
+//  1) 删除全部直接改状态栏的代码：不再 hook setOverlayStatusBarHidden、不再 hook _updateAlpha、
+//     不再全局覆写 CCUIStatusBar 的 leadingState/trailingState。状态栏的时间/电池/图标永远由系统自己显示，不会消失。
+//     同时让叠加的 leading 副本(overlayLeadingStatusBar)不再显示，避免与常驻状态栏双份重叠。
+//  2) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画（compact<->expanded 变形过程）。
+//  3) 在 StatusBar provider 的 animationBatchForTransitionState 里（每次下拉/上滑/松手状态更新都会调用）
+//     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
+//       - 状态栏内部固定为展开态（leadingState/trailingState=1、leadingAlpha=1、expandedTrailingAlpha=1、
+//         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
+//       - 常驻显示：header.statusBarAlpha 恒为 1（不再按按钮门槛压 alpha，避免拉动中途整条状态栏消失）；
+//       - 在原生 header.contentTransform（保留原生下拉位置轨迹）基础上，在按钮门槛段 0.88→1.0 内
+//         做一次 1 → 0.94 → 1 的细微收缩回弹，松手由 C2 弹簧自然收敛；完全展开即原生稳态。
+//  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
+//  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
+//
+// 本版做法（3.9.21，完全回到 3.9.7 结构）：
+//  - 3.9.7 那套收缩回弹(1→0.94→1 缩放)整套删掉：不写 bar.transform，不动缩放，位置完全由系统 contentTransform 决定。
+//  - 新增两个调节项（设置页）：竖屏 / 横屏「控制中心状态栏动画起始高度」(pt)。
+//    实现：hook 系统算 header 位移的 _headerViewTransformForTransitionState:，在它的返回值上叠加
+//    ty -= lift*(1-p)：p=0 起点抬高 lift，p=1 严格归零精确衔接展开位置；下拉与收起共用同一数值、天然对称。
+//    因为叠加发生在系统自己的位移计算里，全程只有系统一个写入者，不存在抢写闪烁。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 f起点抬升pt a原生statusBarAlpha*100 b拿到bar
+//  格式 P(1=StatusBar provider) p进度*100 i交互 f当前叠加抬升pt a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
@@ -210,6 +223,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 - (void)_addReducedMotionStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2;
 - (double)_leadingStatusBarAlphaForTransitionState:(id)arg1;
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
+- (CGAffineTransform)_headerViewTransformForTransitionState:(id)arg1;
 @end
 
 @interface CCUIModularControlCenterOverlayViewController : UIViewController
@@ -236,25 +250,13 @@ static BOOL HFCCAnimEnabled(void) {
     return enabled && isCCStatusbar;
 }
 
-// 3.9.20：竖屏下拉时把状态栏起点抬高到屏幕外上方这么多(pt)，随进度线性归零。
-// 横屏返回 0 —— 横屏沿用原生轨迹，不动（用户要求）。
-// 3.9.20：200 被用户反馈「起点太高、动画太快」，降到 120。
+// 3.9.21：当前方向下的「状态栏动画起始高度」(pt)。竖屏、横屏各用各的调节值。
+// 起始高度直接加进系统自己算 header 位移的函数 _headerViewTransformForTransitionState: 的返回值里，
+// 全链路只有系统一个写入者，不再自己写 statusBar.transform —— 从根上避免抢写导致的闪烁。
 static double HFCCStartLift(void) {
     UIInterfaceOrientation o = [[UIApplication sharedApplication] statusBarOrientation];
-    if (UIInterfaceOrientationIsLandscape(o)) return 0.0;
-    return 120.0;
-}
-
-// 3.9.20：保存系统最新过渡状态，供 _updateContentTransform 读实时进度（跟手）。
-static id gHFCCTransState = nil;
-static double HFCCLiveProgress(void) {
-    id live = gHFCCTransState;
-    // 没拿到过过渡状态时返回 1（不抬升），避免在某些时机(横竖屏切换/布局)把状态栏永久顶高
-    if (!live || ![live respondsToSelector:@selector(presentationProgress)]) return 1.0;
-    double p = ((double (*)(id, SEL))objc_msgSend)(live, @selector(presentationProgress));
-    if (p < 0) p = 0;
-    if (p > 1) p = 1;
-    return p;
+    if (UIInterfaceOrientationIsLandscape(o)) return ccStartHeightLandscape;
+    return ccStartHeightPortrait;
 }
 
 // 从 provider 的 viewProvider 拿到 CC 头部口袋视图（内含控制中心自己的状态栏）
@@ -301,6 +303,7 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         if ([st respondsToSelector:@selector(isInteractive)]) {
             inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
+
         // 1) 内部固定展开态：屏蔽 compact 小电池与 compact<->expanded 变形过程动画
         if ([bar respondsToSelector:@selector(setLeadingState:)])
             ((void (*)(id, SEL, unsigned long long))objc_msgSend)(bar, @selector(setLeadingState:), 1ULL);
@@ -319,9 +322,8 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         // 2) 常驻显示：整体 alpha 恒为 1（不再用按钮门槛把 alpha 压到 0，避免拉动中途时间/电池/图标消失）
         ((void (*)(id, SEL, double))objc_msgSend)(header, @selector(setStatusBarAlpha:), 1.0);
 
-        // 3) 3.9.20：transform 不在这里写（曾与原生 _updateContentTransform 每帧互相覆盖 → 闪烁）。
-        //    起点抬升改由原生同一个写入点 _updateContentTransform hook 统一叠加（见下方 hook）。
-
+        // 3) 3.9.21：缩放代码已去掉；位置完全交还系统（contentTransform 由 _headerViewTransformForTransitionState:
+        //    算出，起始高度也在那个函数里叠加，见下方 hook），这里不再写 bar.transform。
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
         gHFDiagInter = inter ? 1 : 0;
@@ -378,38 +380,36 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
     if (HFCCAnimEnabled()) {
-        // 3.9.20：保存最新过渡状态，_updateContentTransform 里读它的实时进度（跟手）
-        gHFCCTransState = arg1;
         HFCCAddStatusBarAnim(self, batch, arg1);
     }
     return batch;
 }
-%end
-
-// 3.9.20：起点抬升的唯一写入点。
-// 原生 _updateContentTransform 每帧把 header.contentTransform 应用到 statusBar.transform；
-// 我们在同一次调用里（%orig 之后、同一线程同一帧）把它整体再平移 -lift*(1-p)。
-// 不再由 animBlock 另起一处抢着写 —— 3.9.19 两处互相覆盖就是文字上下跳/闪烁的根因。
-%hook CCUIHeaderPocketView
-- (void)_updateContentTransform {
-    %orig;
-    if (!HFCCAnimEnabled()) return;
-    double lift = HFCCStartLift();
-    if (lift <= 0.0) return;
-    CCUIStatusBar *bar = [self statusBar];
-    if (![bar isKindOfClass:[UIView class]]) return;
-    double p = HFCCLiveProgress();
-    CGFloat ty = (CGFloat)(-lift * (1.0 - p));
-    CGAffineTransform target = CGAffineTransformTranslate(self.contentTransform, 0, ty);
-    gHFDiagF = (int)(-ty);
-    if (!CGAffineTransformEqualToTransform(bar.transform, target)) {
-        [CATransaction begin];
-        [CATransaction setDisableActions:YES];
-        [bar.layer removeAnimationForKey:@"transform"];
-        bar.transform = target;
-        [CATransaction commit];
+// 3.9.21：控制中心状态栏「动画起始高度」唯一入口。
+// 系统算 header 位移（contentTransform）就是走这个函数，我们直接在它的返回值上叠加线性偏移：
+//   ty -= lift*(1-p)    p=0 时起点抬高 lift；p=1 时严格归零，精确衔接展开位置。
+// 下拉(p:0→1)与收起(p:1→0)天然共用同一个数值、同一条路径，全程只有系统一个写入者，不会抢写闪烁。
+- (CGAffineTransform)_headerViewTransformForTransitionState:(id)arg1 {
+    CGAffineTransform t = %orig;
+    if (HFCCAnimEnabled()) {
+        double lift = HFCCStartLift();
+        if (lift > 0.0) {
+            double p = 1.0;
+            if ([arg1 respondsToSelector:@selector(clampedPresentationProgress)]) {
+                p = ((double (*)(id, SEL))objc_msgSend)(arg1, @selector(clampedPresentationProgress));
+            } else if ([arg1 respondsToSelector:@selector(presentationProgress)]) {
+                p = ((double (*)(id, SEL))objc_msgSend)(arg1, @selector(presentationProgress));
+            }
+            if (p < 0) p = 0;
+            if (p > 1) p = 1;
+            CGFloat extra = (CGFloat)(lift * (1.0 - p));
+            t.ty -= extra;
+            gHFDiagF = (int)extra;
+            gHFDiagProv = 1;
+        } else {
+            gHFDiagF = 0;
+        }
     }
-    HFCCDiagFlush(NO);
+    return t;
 }
 %end
 
@@ -1465,6 +1465,9 @@ static void updatePrefs() {
             //General options:
             isCCAnimation = boolValueForKey(@"ccAnimation", prefs);
             isCCStatusbar = boolValueForKey(@"ccStatusBar", prefs);
+            // 控制中心状态栏动画起始高度(pt)：竖屏默认 120、横屏默认 0（即沿用系统原轨迹）
+            ccStartHeightPortrait = doubleValueForKeyOrDefault(@"ccStartHeightPortrait", prefs, 120.0);
+            ccStartHeightLandscape = doubleValueForKeyOrDefault(@"ccStartHeightLandscape", prefs, 0.0);
             isCCGrabber = boolValueForKey(@"ccGrabber", prefs);
             //HomeBar
             isEdgeProtect = boolValueForKey(@"edgeProtect", prefs);

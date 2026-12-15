@@ -183,6 +183,66 @@
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 		</dict>
 		<dict>
+			<key>label</key>
+			<string>✯ 控制中心状态栏动画起始高度</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>下拉与收起共用同一数值；数值越大起点越靠上（0 为系统原轨迹）。</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ 竖屏控制中心状态栏动画起始高度</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>120.0</real>
+			<key>max</key>
+			<real>320.0</real>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>ccStartHeightPortrait</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ 横屏控制中心状态栏动画起始高度</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<real>320.0</real>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>ccStartHeightLandscape</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
 			<key>cell</key>
 			<string>PSTitleValueCell</string>
 			<key>label</key>

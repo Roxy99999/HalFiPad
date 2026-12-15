@@ -42,6 +42,10 @@
 	<true/>
 	<key>ccStatusBar</key>
 	<true/>
+	<key>ccStartHeightPortrait</key>
+	<real>120.0</real>
+	<key>ccStartHeightLandscape</key>
+	<real>0.0</real>
 	<key>ccGrabber</key>
 	<true/>
 	<key>homeBarAutoHide</key>
