@@ -222,6 +222,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @end
 
 // ---- 临时诊断（写入偏好域，设置页直读；不动日志） ----
+static CGFloat gHFCCScale = 1.0;   // 当前缓存的状态栏缩放，用于抵消原生 _updateContentTransform 的重复写回
 static double gHFDiagLast = 0;
 static int gHFDiagProv = 0, gHFDiagUpd = 0, gHFDiagBar = -1, gHFDiagA = -1;
 static int gHFDiagInter = -1, gHFDiagF = -1, gHFDiagP = -1, gHFDiagErr = 0;
@@ -318,6 +319,7 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         // 3) 轨迹：恢复 3.9.7 的 contentTransform 跟随轨迹（退出阶段被验证完美），进入沿同一条轨迹反向滑入；
         //    叠加 0.88->1.0 内 1 -> 0.94 -> 1 的细微收缩回弹
         CGFloat s = 1.0 - 0.24 * t * (1.0 - t);
+        gHFCCScale = s;
         CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
         bar.transform = CGAffineTransformScale(base, s, s);
 
@@ -345,6 +347,31 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         HFCCDiagFlush(NO);
     }
 }
+
+// 原生 _updateContentTransform 会在布局/拖动期间重复把 statusBar.transform 写回基础 contentTransform，
+// 把我们的收缩缩放覆盖掉，缓慢滑动时表现为状态栏尺寸来回跳（闪）。
+// 这里每次原生同步完后再把缓存的缩放补回去（无动画写回，不干扰正在进行的 spring 动画）。
+%hook CCUIHeaderPocketView
+- (void)_updateContentTransform {
+    %orig;
+    if (!HFCCAnimEnabled()) return;
+    CGFloat sc = gHFCCScale;
+    if (sc < 0.001 || sc > 1.5) sc = 1.0;
+    if (sc < 0.9999 || sc > 1.0001) {
+        CCUIStatusBar *b = self.statusBar;
+        if ([b isKindOfClass:[UIView class]]) {
+            CGAffineTransform base = self.contentTransform;
+            CGAffineTransform tf = CGAffineTransformScale(base, sc, sc);
+            if (!CGAffineTransformEqualToTransform(b.transform, tf)) {
+                [CATransaction begin];
+                [CATransaction setDisableActions:YES];
+                b.transform = tf;
+                [CATransaction commit];
+            }
+        }
+    }
+}
+%end
 
 // CC StatusBar —— 保留关闭动画修复：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
