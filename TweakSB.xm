@@ -185,13 +185,14 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    实现：hook 系统算 header 位移的 _headerViewTransformForTransitionState:，在它的返回值上叠加
 //    ty -= lift*(1-p)：p=0 起点抬高 lift，p=1 严格归零精确衔接展开位置；下拉与收起共用同一数值、天然对称。
 //    因为叠加发生在系统自己的位移计算里，全程只有系统一个写入者，不存在抢写闪烁。
-// 3.9.22（常驻状态栏）：竖屏下拦截 setOverlayStatusBarHidden:YES，系统不再隐藏桌面/App
-//    顶部那条常驻状态栏；CC 自己那条状态栏及 3.9.21 的动画完全不动，两条同时可见。
-//    横屏不拦（用户要求横屏排除），保持原生行为。
-// 3.9.23：修 3.9.22 实测「下拉后/中断返回后常驻栏仍消失、注销前一直不恢复」——
-//    根因是上面这套里 leading 常驻副本的 alpha 仍被 3.9.7 的 hook 取 0 淡出且中断后停在 0；
-//    现在竖屏把 _leadingStatusBarAlphaForTransitionState: 改成恒 1，常驻栏全程不消失；
-//    展开时由 CC 背景模糊自然盖住。横屏两条 hook 都不生效。
+// 3.9.24（常驻状态栏，最终结论，仅竖屏）：桌面/App 顶部宿主状态栏左-中-右全程显示，
+//    展开后由 CC 背景模糊自然盖住，退出后照常恢复；横屏完全原生（用户要求横屏排除）。
+//    系统展开 CC 时调 setOverlayStatusBarHidden:NO → 原生经 delegate 的
+//    wantsHostStatusBarHidden:YES 把宿主栏整条藏掉（中间时间/右侧电池消失的根因）。
+//    做法：%orig 副作用全保留，仅展开那次(NO)后补 wantsHostStatusBarHidden:NO 把宿主栏显示回来；
+//    收起那次(YES)完全原生，避免 3.9.22「拦 YES 导致常驻栏不恢复、注销前一直消失」的坑。
+//    overlay leading 副本恢复 3.9.7/3.9.21 的 0（宿主栏已自带左侧信号，避免双份）——
+//    纠正 3.9.23「点亮副本只剩左侧信号、右中仍消失」的错向。CC 动画本体仍是 3.9.21 未动。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
 //  格式 P(1=StatusBar provider) p进度*100 i交互 f当前叠加抬升pt a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
@@ -363,14 +364,24 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 
 // CC StatusBar —— 保留关闭动画修复：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
-// 3.9.22：常驻状态栏常显（仅竖屏）
-// 系统下拉/收起控制中心时会调 setOverlayStatusBarHidden:YES，经 delegate 的
-// wantsHostStatusBarHidden: 把桌面/App 顶部那条状态栏藏掉。竖屏下直接吞掉这个 YES，
-// 系统就永远不会隐藏常驻栏；CC 自己那条状态栏和 3.9.21 的动画完全不动。
-// 横屏不拦（用户要求横屏排除），照旧走原生。
+// 3.9.24：常驻状态栏（桌面/App 顶部那条）左-中-右全程不消失（仅竖屏、开启 CC 动画时）
+// 系统展开控制中心时调 setOverlayStatusBarHidden:NO，原生内部经 delegate 的
+// controlCenterViewController:wantsHostStatusBarHidden:YES 把宿主常驻栏整条藏掉——
+// 这正是「下拉后中间时间、右侧电池消失」的根因。3.9.22 拦错了分支（拦 YES，那其实是
+// 收起时恢复宿主栏的调用），反而造成「上滑返回后常驻栏不恢复、注销前一直消失」。
+// 本版：%orig 全部保留（原生动画/alpha 副作用不动），只在展开那次(NO)之后补一刀
+// wantsHostStatusBarHidden:NO 把宿主栏显示回来；收起那次(YES)完全原生，保证能恢复。
+// 左侧信号由全程显示的宿主栏自带，3.9.23 点亮的 overlay leading 副本还原为 0 避免双份。
+// 横屏透传原生（用户要求横屏排除）。
 - (void)setOverlayStatusBarHidden:(BOOL)arg1 {
-    if (arg1 && HFCCAnimEnabled() && HFCCPortrait()) return;
     %orig(arg1);
+    if (HFCCAnimEnabled() && HFCCPortrait() && !arg1) {
+        SEL sel = @selector(controlCenterViewController:wantsHostStatusBarHidden:);
+        id del = ((id (*)(id, SEL))objc_msgSend)(self, @selector(delegate));
+        if (del && [del respondsToSelector:sel]) {
+            ((void (*)(id, SEL, id, BOOL))objc_msgSend)(del, sel, self, NO);
+        }
+    }
 }
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2 {
     if (!isCCAnimation) arg1 = 0;
@@ -393,12 +404,13 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
     if (HFCCAnimEnabled()) return;
     %orig;
 }
-// 3.9.23：leading 常驻状态栏副本（overlayLeadingStatusBar，位于屏幕顶部原位）恒显。
-// 3.9.7 曾把它压成 0 以避免和 CC 状态栏双份，但那正是「常驻状态栏下拉后消失、中断返回仍不恢复、
-// 直到注销才恢复」的根因：原生 alpha 动画取 0 把它淡出，中断后停在 0。
-// 用户要常驻栏全程存在、展开后由 CC 背景模糊自然盖住 → 这里返回 1.0，不再淡出。
+// 3.9.24：overlay leading 副本恢复 3.9.7/3.9.21 的 0（CC 动画启用时关掉）。
+// 3.9.23 把它点亮成 1，结果下拉后屏幕上只剩这条「左侧信号」副本，中间时间/右侧电池所在的
+// 宿主常驻栏仍被 setOverlayStatusBarHidden:NO 藏掉 → 用户看到「只有左侧信号栏」。
+// 真正的宿主常驻栏现在由 setOverlayStatusBarHidden hook 全程显示（左中右齐全），它自带左侧
+// 信号；这里若还为 1 会出现双份左侧信号，故还原为 0。横屏走 %orig 原生，不受影响。
 - (double)_leadingStatusBarAlphaForTransitionState:(id)arg1 {
-    if (HFCCAnimEnabled() && HFCCPortrait()) return 1.0;
+    if (HFCCAnimEnabled()) return 0.0;
     return %orig;
 }
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
