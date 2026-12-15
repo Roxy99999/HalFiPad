@@ -1064,42 +1064,47 @@ static CGFloat offset = 0;
 
 %group ModernLaunchBlur
 
-// 从主屏点图标打开应用（icon zoom）
-%hook SBHomeScreenZoomSwitcherModifier
-- (long long)homeScreenBackdropBlurType {
-    return 3;
-}
-- (double)homeScreenBackdropBlurProgress {
-    double p = %orig;
+// Home 键机型这些转场的模糊进度常为 0，给一个可见的兜底强度
+static inline double HFBlurProgress(double p) {
     return p > 0.01 ? p : 0.8;
 }
+
+// 从主屏点图标打开应用（icon zoom）
+%hook SBHomeScreenZoomSwitcherModifier
+- (long long)homeScreenBackdropBlurType { return 3; }
+- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 图标缩放进入/退出全屏（Home 键返回也会走这里）
 %hook SBFullScreenToHomeIconZoomSwitcherModifier
-- (long long)homeScreenBackdropBlurType {
-    return 3;
-}
+- (long long)homeScreenBackdropBlurType { return 3; }
+- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 上滑过程中居中的缩放回桌面
 %hook SBFullScreenToHomeCenterZoomDownSwitcherModifier
-- (long long)homeScreenBackdropBlurType {
-    return 3;
-}
+- (long long)homeScreenBackdropBlurType { return 3; }
+- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 用力按 Home 键/长按回桌面
 %hook SBForcePressToHomeSwitcherModifier
-- (long long)homeScreenBackdropBlurType {
-    return 3;
-}
+- (long long)homeScreenBackdropBlurType { return 3; }
+- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 从多任务卡片进入应用
 %hook SBDeckToFullScreenSwitcherModifier
+- (long long)homeScreenBackdropBlurType { return 3; }
+- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
+%end
+
+// 守门员：直接修正聚合后的查询结果。所有转场最终都经过这里，
+// 只把"老 Home 键无模糊"的 1 改成全面屏模糊 3，其余值(0/2/3)原样放行。
+%hook SBSwitcherModifierQuerySnapshot
 - (long long)homeScreenBackdropBlurType {
-    return 3;
+    long long t = %orig;
+    return (t == 1) ? 3 : t;
 }
 %end
 
@@ -1204,11 +1209,12 @@ static void updatePrefs() {
             // Gestures Style
             if (gesturesMode != 0) {
                 %init(CCStatusBar);
+                // 所有手势模式都补上打开应用 / Home 键返回的主屏模糊
+                //精简手势=4、现代=1、仅左=2、仅右=3、关闭=5 都需要，避免漏装
+                %init(ModernLaunchBlur);
                 if (gesturesMode == 4) {
                     %init(MiniatureGesture);
                 } else {
-                    // 精简手势下补上打开应用 / Home 键返回的主屏模糊
-                    %init(ModernLaunchBlur);
                     if(@available(iOS 14.0, *)) {
                         %init(FixiOS14);
                     }
