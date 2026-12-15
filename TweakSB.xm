@@ -173,8 +173,8 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
 //       - 轨迹恢复 3.9.7 的 contentTransform 跟随（其退出阶段被验证最自然），并叠加 0.88→1.0 内
 //         1 → 0.94 → 1 的细微收缩回弹；
-//       - 退出：statusBarAlpha 保持 1（与 3.9.7 完美退出动画一致）；
-//         进入：按退出动画反向，statusBarAlpha 随展开进度 0→1 平滑渐显（p 0→0.5），不再瞬间冒出。
+//       - 进入/退出都保持 statusBarAlpha = 1：系统下拉时已隐藏桌面常驻状态栏，
+//         CC 状态栏必须全程显示（信号/时间/WiFi/电池同属展开态一起可见），否则顶部整条状态栏会消失。
 //  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
 //  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
@@ -286,16 +286,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         if ([st respondsToSelector:@selector(isInteractive)]) {
             inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
-        // 方向：进入(下拉展开) vs 退出(上滑收起)
-        BOOL entering = (prevP < 0.0) ? YES : (p + 0.0001 >= prevP);
-        // 进入：按退出动画反向——透明度随展开进度渐显（0 -> 1，前半段完成）
+        (void)prevP;
+        // 常驻显示：进入/退出都保持整体 alpha = 1。
+        // 系统在控制中心开始下拉时已立即把桌面的常驻状态栏隐藏（wantsHostStatusBarHidden），
+        // 所以 CC 自己的状态栏必须全程可见，否则下拉途中顶部时间/信号/电池/图标会整体消失。
+        // 这里内部固定展开态 + 整体 alpha=1，等于让信号/时间/WiFi/电池所有元素始终归属同一个状态栏一起显示。
         CGFloat fa = 1.0;
-        if (entering) {
-            fa = (CGFloat)(p / 0.5);
-            if (fa < 0) fa = 0;
-            if (fa > 1) fa = 1;
-            fa = fa * fa * (3.0 - 2.0 * fa);
-        }
         // 细微收缩/回弹的段：门槛后 (0.88 -> 1.0)
         CGFloat t = (CGFloat)((p - 0.88) / 0.12);
         if (t < 0) t = 0;
