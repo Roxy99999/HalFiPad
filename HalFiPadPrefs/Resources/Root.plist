@@ -243,16 +243,6 @@
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSTitleValueCell</string>
-			<key>label</key>
-			<string>◦ CC 动画诊断（临时）</string>
-			<key>key</key>
-			<string>hfCCDiag</string>
-			<key>defaults</key>
-			<string>com.hius.HalFiPadPrefs</string>
-		</dict>
-		<dict>
 			<key>cellClass</key>
 			<string>HalFiPadSwitchCell</string>
 			<key>label</key>

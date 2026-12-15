@@ -193,9 +193,6 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    收起那次(YES)完全原生，避免 3.9.22「拦 YES 导致常驻栏不恢复、注销前一直消失」的坑。
 //    overlay leading 副本恢复 3.9.7/3.9.21 的 0（宿主栏已自带左侧信号，避免双份）——
 //    纠正 3.9.23「点亮副本只剩左侧信号、右中仍消失」的错向。CC 动画本体仍是 3.9.21 未动。
-// 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 f当前叠加抬升pt a原生statusBarAlpha*100 b拿到bar
-//       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
 @property(nonatomic) unsigned long long leadingState;
@@ -237,22 +234,6 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @interface CCUIModularControlCenterOverlayViewController : UIViewController
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2;
 @end
-
-// ---- 临时诊断（写入偏好域，设置页直读；不动日志） ----
-static double gHFDiagLast = 0;
-static int gHFDiagProv = 0, gHFDiagUpd = 0, gHFDiagBar = -1, gHFDiagA = -1;
-static int gHFDiagInter = -1, gHFDiagF = -1, gHFDiagP = -1, gHFDiagErr = 0;
-static void HFCCDiagFlush(BOOL force) {
-    double now = CACurrentMediaTime();
-    if (!force && now - gHFDiagLast < 0.25) return;
-    gHFDiagLast = now;
-    NSString *s = [NSString stringWithFormat:@"P%d p%d i%d f%d a%d b%d u%d s%ld g%ld e%d",
-        gHFDiagProv, gHFDiagP, gHFDiagInter, gHFDiagF, gHFDiagA, gHFDiagBar, gHFDiagUpd,
-        (long)statusBarMode, (long)gesturesMode, gHFDiagErr];
-    CFPreferencesSetValue(CFSTR("hfCCDiag"), (__bridge CFStringRef)s, CFSTR("com.hius.HalFiPadPrefs"),
-                          kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-    CFPreferencesSynchronize(CFSTR("com.hius.HalFiPadPrefs"), kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
-}
 
 static BOOL HFCCAnimEnabled(void) {
     return enabled && isCCStatusbar;
@@ -299,24 +280,19 @@ static void HFCCSetDoubleIfChanged(id obj, SEL getSel, SEL setSel, double val) {
 // 往当前动画批次追加状态栏叠加动画：与按钮同参数、同门槛，不改状态栏自身显隐逻辑
 static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
     if (!provider || !batch || !st) return;
-    if (![st respondsToSelector:@selector(presentationProgress)]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
+    if (![st respondsToSelector:@selector(presentationProgress)]) return;
     Class cls = object_getClass(provider);
     id params = nil;
     SEL psel = @selector(_baseC2AnimationParametersForTransitionState:);
     if ([cls respondsToSelector:psel]) {
         params = ((id (*)(id, SEL, id))objc_msgSend)((id)cls, psel, st);
     }
-    if (!params) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
+    if (!params) return;
 
     void (^animBlock)(void) = ^{
         CCUIHeaderPocketView *header = HFCCHeaderFromProvider(provider);
         CCUIStatusBar *bar = header ? [header statusBar] : nil;
-        if (![bar isKindOfClass:[UIView class]]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
-        double p = ((double (*)(id, SEL))objc_msgSend)(st, @selector(presentationProgress));
-        BOOL inter = NO;
-        if ([st respondsToSelector:@selector(isInteractive)]) {
-            inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
-        }
+        if (![bar isKindOfClass:[UIView class]]) return;
 
         // 1) 内部固定展开态：屏蔽 compact 小电池与 compact<->expanded 变形过程动画
         if ([bar respondsToSelector:@selector(setLeadingState:)])
@@ -338,13 +314,6 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 
         // 3) 3.9.21：缩放代码已去掉；位置完全交还系统（contentTransform 由 _headerViewTransformForTransitionState:
         //    算出，起始高度也在那个函数里叠加，见下方 hook），这里不再写 bar.transform。
-        gHFDiagProv = 1;
-        gHFDiagP = (int)(p * 100.0);
-        gHFDiagInter = inter ? 1 : 0;
-        gHFDiagBar = 1;
-        gHFDiagUpd++;
-        gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
-        HFCCDiagFlush(NO);
     };
     // CCUIAnimation 是私有类：用 objc_getClass + objc_msgSend，避免链接器强引用类符号
     id anim = nil;
@@ -356,9 +325,6 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
     }
     if (anim && [batch respondsToSelector:@selector(addAnimation:)]) {
         ((void (*)(id, SEL, id))objc_msgSend)(batch, @selector(addAnimation:), anim);
-    } else {
-        gHFDiagErr++;
-        HFCCDiagFlush(NO);
     }
 }
 
@@ -439,10 +405,6 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
             if (p > 1) p = 1;
             CGFloat extra = (CGFloat)(lift * (1.0 - p));
             t.ty -= extra;
-            gHFDiagF = (int)extra;
-            gHFDiagProv = 1;
-        } else {
-            gHFDiagF = 0;
         }
     }
     return t;
@@ -1541,11 +1503,6 @@ static void updatePrefs() {
     @autoreleasepool {
         %init;
         updatePrefs();
-        if (enabled && isCCStatusbar) {
-            gHFDiagProv = 0; gHFDiagP = -1; gHFDiagF = -1; gHFDiagInter = -1;
-            gHFDiagA = -1; gHFDiagBar = -1; gHFDiagUpd = 0; gHFDiagErr = 0;
-            HFCCDiagFlush(YES);
-        }
         CFNotificationCenterAddObserver(
             CFNotificationCenterGetDarwinNotifyCenter(), NULL, (CFNotificationCallback)updatePrefs,
             CFSTR("com.hius.HalFiPadPrefs.settingschanged"), NULL, CFNotificationSuspensionBehaviorCoalesce
