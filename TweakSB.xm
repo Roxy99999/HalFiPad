@@ -44,26 +44,25 @@ NSInteger batteryColorMode, gesturesMode;
 NSInteger HomeBarEdgeSpacing;
 double HomeBarDarkAlpha, HomeBarLightAlpha;
 
-// 仅当数值真正变化时才写入，避免 PTSettings 的 KVO 触发 _updateStyle 递归
-static void HFSetStyleOpacity(MTLumaDodgePillStyleSettings *s, double add, double amount) {
-    if (!s) return;
-    if (fabs([s colorAddOpacity] - add) > 0.001) [s setColorAddOpacity:add];
-    if (fabs([s lumaMapPlusColorOpacity] - amount) > 0.001) [s setLumaMapPlusColorOpacity:amount];
-}
-
-// 把自定义的距离与深浅透明度应用到 Pill 样式对象
-// 用 objc_getClass 动态取类，避免生成 MaterialKit 静态符号（tweak 未链接该 framework）
-static void HFApplyHomeBarStyle(void) {
+// 说明：透明度改为 hook getter 纯读取返回，不再主动写 MaterialKit 样式对象。
+// 之前在 MTLumaDodgePillView _updateStyle 里主动 setOpacity，系统样式刷新会把值重置，
+// 于是「写属性 -> 触发 _updateStyle -> 又写属性」无限递归，导致 SpringBoard 卡死。
+// 系统取透明度靠读 lumaMapPlusColorOpacity getter，故直接在该 getter 返回自定义值：
+// 零写入、零递归，且每次刷新样式即时生效。用关联对象区分该 StyleSettings 属于白条还是黑条。
+static char kHFStyleKind;
+static int HFStyleKind(MTLumaDodgePillStyleSettings *s) {
+    int k = [objc_getAssociatedObject(s, &kHFStyleKind) intValue];
+    if (k != 0) return k;
+    // 兜底：getter 尚未打标记时，用指针比较确定归属（只读，不写属性，不会触发刷新）
     Class pillClass = objc_getClass("MTLumaDodgePillSettings");
-    if (!pillClass) return;
-    MTLumaDodgePillSettings *settings = (MTLumaDodgePillSettings *)[(id)pillClass sharedInstance];
-    if (!settings) return;
-    if (HomeBarEdgeSpacing > 0 && fabs([settings edgeSpacing] - (double)HomeBarEdgeSpacing) > 0.01)
-        [settings setEdgeSpacing:(double)HomeBarEdgeSpacing];
-    // 深色背景=白条(whiteSettings)，浅色背景=黑条(blackSettings)/灰条(graySettings)
-    HFSetStyleOpacity([settings whiteSettings], HomeBarDarkAlpha, HomeBarDarkAlpha);
-    HFSetStyleOpacity([settings blackSettings], 0.0, HomeBarLightAlpha);
-    HFSetStyleOpacity([settings graySettings], 0.5, HomeBarLightAlpha);
+    id settings = [(id)pillClass sharedInstance];
+    if (settings) {
+        if ([settings whiteSettings] == s) k = 1;
+        else if ([settings blackSettings] == s) k = 2;
+        else if ([settings graySettings] == s) k = 3;
+        if (k != 0) objc_setAssociatedObject(s, &kHFStyleKind, @(k), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+    return k;
 }
 
 //iPad features
@@ -638,13 +637,34 @@ int applicationDidFinishLaunching;
     if (HomeBarEdgeSpacing > 0) arg1 = (double)HomeBarEdgeSpacing;
     %orig;
 }
+
+// 给三套样式对象打标记：1=白条(深色背景), 2=黑条(浅色背景), 3=灰条(跟随浅色)
+-(MTLumaDodgePillStyleSettings *)whiteSettings {
+    MTLumaDodgePillStyleSettings *s = %orig;
+    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return s;
+}
+-(MTLumaDodgePillStyleSettings *)blackSettings {
+    MTLumaDodgePillStyleSettings *s = %orig;
+    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(2), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return s;
+}
+-(MTLumaDodgePillStyleSettings *)graySettings {
+    MTLumaDodgePillStyleSettings *s = %orig;
+    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(3), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return s;
+}
 %end
 
-// 每次样式刷新时重新应用深浅透明度，改设置后无需重启用户空间即可生效
-%hook MTLumaDodgePillView
--(void)_updateStyle {
-    %orig;
-    HFApplyHomeBarStyle();
+// 透明度：hook getter 直接返回自定义值 —— 纯读取、零写入，从根本上杜绝递归死机。
+// 系统每次刷新样式时都会调这个 getter 取透明度写到 layer filter，因此新值即时生效。
+// kind=1 白条(深色背景)用 HomeBarDarkAlpha；kind=2/3 黑/灰条(浅色背景)用 HomeBarLightAlpha。
+%hook MTLumaDodgePillStyleSettings
+-(double)lumaMapPlusColorOpacity {
+    int kind = HFStyleKind(self);
+    if (kind == 1) return HomeBarDarkAlpha;
+    if (kind == 2 || kind == 3) return HomeBarLightAlpha;
+    return %orig;
 }
 %end
 %end
@@ -1225,8 +1245,6 @@ static void updatePrefs() {
             isPadLock = boolValueForKey(@"padLock", prefs);
         }
     }
-    // 偏好变更后立即应用小白条距离/深浅透明度
-    if (enabled && isHomeBarCustom) HFApplyHomeBarStyle();
 }
 
 // Tweak handle
