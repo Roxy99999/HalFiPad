@@ -162,19 +162,15 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
 //    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
 //
-// 本版做法（3.9.13）—— 只保留淡入淡出：
-//  1) 动画上彻底简化：进入(下拉)与退出(上滑)都只做纯 alpha 淡入淡出，同一条曲线正反，平滑对称。
-//     去掉下拉位置轨迹跟随(contentTransform)与缩小放大回弹(1→0.94→1)，状态栏固定在最终位置。
-//  2) 修复「下拉时状态栏时间/右侧图标消失」的真正根因：
-//     原生 _updateAlpha 里 statusBar.alpha = contentAlphaMultiplier × additional × statusBarAlpha，
-//     下拉中段 contentAlphaMultiplier 门槛接近 0，把 CC 状态栏压成透明（之前只设 statusBarAlpha 无效）。
-//     现在 hook _updateAlpha，%orig 后让 statusBar.alpha 直接跟随 statusBarAlpha(我们按进度设的淡入值)，
-//     绕过 contentAlphaMultiplier 门槛；statusBarAlpha 由 CCUIAnimation 的 C2 参数逐帧插值 → 平滑淡入淡出。
-//  3) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画；内部固定为展开态（leadingState/trailingState=1、
-//     leadingAlpha=1、expandedTrailingAlpha=1、compactTrailingAlpha=0、translation=0、compactScaleTransform=I）。
-//  4) leading 常驻副本补全全部部件（时间/信号/运营商/WiFi/电池），与 CC 状态栏按淡入值互补(1-fa)交叉，
-//     两者之和恒为 1，下拉全程顶部都有完整状态栏。
-//  5) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
+// 本版做法（3.9.14）—— 单条状态栏纯淡入淡出（消除 3.9.13 的双份错位）：
+//  1) 3.9.13 的「非常奇怪」根因：让 leading 常驻副本(顶部原位) 与 CC 展开态状态栏(控制中心内、带日期)
+//     两套视图交叉淡入淡出，交叉点又提前到下拉 30%；过渡期两条在不同位置同时半透明 → 双份错位。
+//  2) 本版彻底简化：leading 常驻副本全程 alpha=0（不参与显示），全程只保留控制中心自己这一条 CCUIStatusBar。
+//     CC 状态栏内部固定展开态（时间/信号/WiFi/电池齐全），由 CCUIAnimation 的 C2 参数驱动 statusBarAlpha，
+//     hook _updateAlpha 让 bar.alpha 直接跟随它（绕过 contentAlphaMultiplier 门槛），实现纯淡入淡出。
+//  3) 位置固定：hook _updateContentTransform 把 bar.transform 固定回 identity —— 不跟随下拉、不缩放。
+//  4) 淡入淡出对称：fa = clamp(p/0.25)，下拉前 25% 淡入、收起时反向淡出。
+//  5) 屏蔽原生 compact<->expanded 变形过程动画；关闭动画修复保留（dismissAnimated 只认用户开关）。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
 //  格式 P(1=StatusBar provider) p进度*100 i交互 f淡入值*100 a实际statusBarAlpha*100 b拿到bar（e 错误）
 //       u叠加动画执行次数 l leading副本alpha*100 s statusBarMode g gesturesMode e 错误计数
@@ -351,12 +347,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
         }
         (void)prevP;
         // 纯淡入淡出：进入(p 上升)淡入、退出(p 下降)淡出，同一条曲线正反，平滑对称。
-        // 用 clampedPresentationProgress；下拉前 30% 完成淡入，保证下拉途中状态栏完整不消失。
+        // 用 clampedPresentationProgress；下拉前 25% 完成淡入。
         double pc = p;
         if ([st respondsToSelector:@selector(clampedPresentationProgress)]) {
             pc = ((double (*)(id, SEL))objc_msgSend)(st, @selector(clampedPresentationProgress));
         }
-        CGFloat fa = (CGFloat)(pc / 0.30);
+        CGFloat fa = (CGFloat)(pc / 0.25);
         if (fa < 0) fa = 0;
         if (fa > 1) fa = 1;
         gHFCCFade = fa;
@@ -462,35 +458,24 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
     %orig;
 }
 - (id)prepareForPresentation {
-    id batch = %orig;
-    if (HFCCAnimEnabled()) HFCCEnsureLeadingShowsAll(self);
-    return batch;
+    return %orig;
 }
 - (void)layoutViews {
     %orig;
-    if (HFCCAnimEnabled()) HFCCEnsureLeadingShowsAll(self);
 }
-// 叠加的 leading 状态栏副本（compactLeadingStatusBar）作为下拉途中的「常驻状态栏」：
-// 已给它补全全部部件；这里按与 CC 内部状态栏互补的曲线 (1 - 门槛渐显值) 控制透明度，
-// 门槛前保持 1（完整常驻），门槛后随 CC 展开态状态栏淡出，全程不消失、也不重叠。
+// leading 常驻副本（compactLeadingStatusBar，顶部原位那条）全程关闭：
+// 3.9.13 让它与 CC 展开态状态栏交叉淡入淡出，过渡期两条位置不同同时显示 → 双份错位（用户反馈「非常奇怪」）。
+// 本版全程只保留 CC 自己这一条状态栏，leading 副本直接不显示，彻底消除双份。
 - (double)_leadingStatusBarAlphaForTransitionState:(id)arg1 {
     if (HFCCAnimEnabled()) {
-        double pc = 0;
-        if (arg1 && [arg1 respondsToSelector:@selector(clampedPresentationProgress)]) {
-            pc = ((double (*)(id, SEL))objc_msgSend)(arg1, @selector(clampedPresentationProgress));
-        }
-        double fa = pc / 0.30;
-        if (fa < 0) fa = 0;
-        if (fa > 1) fa = 1;
-        gHFDiagLeadP = (int)((1.0 - fa) * 100.0);
-        return 1.0 - fa;
+        gHFDiagLeadP = 0;
+        return 0.0;
     }
     return %orig;
 }
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
     if (HFCCAnimEnabled()) {
-        HFCCEnsureLeadingShowsAll(self);
         double prevP = -1.0;
         if (arg2 && [arg2 respondsToSelector:@selector(presentationProgress)]) {
             prevP = ((double (*)(id, SEL))objc_msgSend)(arg2, @selector(presentationProgress));
