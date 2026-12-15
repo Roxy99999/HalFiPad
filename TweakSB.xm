@@ -1064,43 +1064,36 @@ static CGFloat offset = 0;
 
 %group ModernLaunchBlur
 
-// Home 键机型这些转场的模糊进度常为 0，给一个可见的兜底强度
-static inline double HFBlurProgress(double p) {
-    return p > 0.01 ? p : 0.8;
-}
-
+// 只改"模糊类型"，不动"模糊进度"。
+// 进度的 0→1 渐变由系统原生驱动，强制定值会让模糊硬切出现/消失。
 // 从主屏点图标打开应用（icon zoom）
 %hook SBHomeScreenZoomSwitcherModifier
 - (long long)homeScreenBackdropBlurType { return 3; }
-- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 图标缩放进入/退出全屏（Home 键返回也会走这里）
 %hook SBFullScreenToHomeIconZoomSwitcherModifier
 - (long long)homeScreenBackdropBlurType { return 3; }
-- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 上滑过程中居中的缩放回桌面
 %hook SBFullScreenToHomeCenterZoomDownSwitcherModifier
 - (long long)homeScreenBackdropBlurType { return 3; }
-- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 用力按 Home 键/长按回桌面
 %hook SBForcePressToHomeSwitcherModifier
 - (long long)homeScreenBackdropBlurType { return 3; }
-- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 从多任务卡片进入应用
 %hook SBDeckToFullScreenSwitcherModifier
 - (long long)homeScreenBackdropBlurType { return 3; }
-- (double)homeScreenBackdropBlurProgress { return HFBlurProgress(%orig); }
 %end
 
 // 守门员：直接修正聚合后的查询结果。所有转场最终都经过这里，
 // 只把"老 Home 键无模糊"的 1 改成全面屏模糊 3，其余值(0/2/3)原样放行。
+// 注意同样不改 progress，保留系统原生的渐变动画。
 %hook SBSwitcherModifierQuerySnapshot
 - (long long)homeScreenBackdropBlurType {
     long long t = %orig;
