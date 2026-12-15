@@ -171,13 +171,14 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
 //       - 状态栏内部固定为展开态（leadingState/trailingState=1、leadingAlpha=1、expandedTrailingAlpha=1、
 //         compactTrailingAlpha=0、translation=0、compactScaleTransform=I）→ 不再有 compact 小电池与变形过程；
-//       - 砍掉跟随下拉的轨迹：不再乘 contentTransform，状态栏位置固定；
-//       - 只保留下拉后的「出现」段：header.statusBarAlpha 与按钮同门槛 0.88→0.95 渐显；
-//         同时在 0.88→1.0 内做一次 1 → 0.94 → 1 的细微收缩回弹，松手由 C2 弹簧自然收敛；完全展开即原生稳态。
+//       - 轨迹恢复 3.9.7 的 contentTransform 跟随（其退出阶段被验证最自然），并叠加 0.88→1.0 内
+//         1 → 0.94 → 1 的细微收缩回弹；
+//       - 退出：statusBarAlpha 保持 1（与 3.9.7 完美退出动画一致）；
+//         进入：按退出动画反向，statusBarAlpha 随展开进度 0→1 平滑渐显（p 0→0.5），不再瞬间冒出。
 //  4) 关闭动画修复保留：dismissAnimated 只认用户的「控制中心动画」开关。
 //  5) SlideUp provider 原生就是按同一门槛驱动 header.statusBarAlpha，无需改动。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
-//  格式 P(1=StatusBar provider) p进度*100 i交互 f缩放*100 a实际statusBarAlpha*100 b拿到bar
+//  格式 P(1=StatusBar provider) p进度*100 i交互 f缩放*100 a实际statusBarAlpha*100 b拿到bar（e 错误）
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
 
 @interface CCUIStatusBar : UIView
@@ -264,7 +265,8 @@ static void HFCCSetDoubleIfChanged(id obj, SEL getSel, SEL setSel, double val) {
 }
 
 // 往当前动画批次追加状态栏叠加动画：与按钮同参数、同门槛，不改状态栏自身显隐逻辑
-static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
+// prevP：上一次过渡状态的进度，用来判断当前是「进入（展开）」还是「退出（收起）」
+static void HFCCAddStatusBarAnim(id provider, id batch, id st, double prevP) {
     if (!provider || !batch || !st) return;
     if (![st respondsToSelector:@selector(presentationProgress)]) { gHFDiagErr++; HFCCDiagFlush(NO); return; }
     Class cls = object_getClass(provider);
@@ -284,10 +286,16 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         if ([st respondsToSelector:@selector(isInteractive)]) {
             inter = ((BOOL (*)(id, SEL))objc_msgSend)(st, @selector(isInteractive));
         }
-        // 出现门槛：与按钮 sensorStatusViewAlpha 相同 (0.88 -> 0.95)，下拉过程(门槛前)不显示
-        CGFloat fa = (CGFloat)((p - 0.88) / 0.07);
-        if (fa < 0) fa = 0;
-        if (fa > 1) fa = 1;
+        // 方向：进入(下拉展开) vs 退出(上滑收起)
+        BOOL entering = (prevP < 0.0) ? YES : (p + 0.0001 >= prevP);
+        // 进入：按退出动画反向——透明度随展开进度渐显（0 -> 1，前半段完成）
+        CGFloat fa = 1.0;
+        if (entering) {
+            fa = (CGFloat)(p / 0.5);
+            if (fa < 0) fa = 0;
+            if (fa > 1) fa = 1;
+            fa = fa * fa * (3.0 - 2.0 * fa);
+        }
         // 细微收缩/回弹的段：门槛后 (0.88 -> 1.0)
         CGFloat t = (CGFloat)((p - 0.88) / 0.12);
         if (t < 0) t = 0;
@@ -308,12 +316,14 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
                 ((void (*)(id, SEL, CGAffineTransform))objc_msgSend)(bar, @selector(setCompactScaleTransform:), CGAffineTransformIdentity);
         }
 
-        // 2) 只保留下拉后「出现」那一段：alpha 与按钮同门槛渐显（下拉过程不跟着走、不显示）
+        // 2) 透明度：退出保持常显(与 3.9.7 退出动画一致)；进入按反向渐显，不再瞬间冒出
         HFCCSetDoubleIfChanged(header, @selector(statusBarAlpha), @selector(setStatusBarAlpha:), (double)fa);
 
-        // 3) 砍掉跟随下拉的轨迹(contentTransform)：不再乘 contentTransform，只保留出现段的细微收缩回弹 1 -> 0.94 -> 1
+        // 3) 轨迹：恢复 3.9.7 的 contentTransform 跟随轨迹（退出阶段被验证完美），进入沿同一条轨迹反向滑入；
+        //    叠加 0.88->1.0 内 1 -> 0.94 -> 1 的细微收缩回弹
         CGFloat s = 1.0 - 0.24 * t * (1.0 - t);
-        bar.transform = CGAffineTransformScale(CGAffineTransformIdentity, s, s);
+        CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
+        bar.transform = CGAffineTransformScale(base, s, s);
 
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
@@ -372,7 +382,11 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
     if (HFCCAnimEnabled()) {
-        HFCCAddStatusBarAnim(self, batch, arg1);
+        double prevP = -1.0;
+        if (arg2 && [arg2 respondsToSelector:@selector(presentationProgress)]) {
+            prevP = ((double (*)(id, SEL))objc_msgSend)(arg2, @selector(presentationProgress));
+        }
+        HFCCAddStatusBarAnim(self, batch, arg1, prevP);
     }
     return batch;
 }
