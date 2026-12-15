@@ -165,6 +165,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 // 本版做法（3.9.6）：
 //  1) 删除全部直接改状态栏的代码：不再 hook setOverlayStatusBarHidden、不再 hook _updateAlpha、
 //     不再全局覆写 CCUIStatusBar 的 leadingState/trailingState。状态栏的时间/电池/图标永远由系统自己显示，不会消失。
+//     同时让叠加的 leading 副本(overlayLeadingStatusBar)不再显示，避免与常驻状态栏双份重叠。
 //  2) 屏蔽原生状态栏「状态切换 + 三段 alpha」过程动画（compact<->expanded 变形过程）。
 //  3) 在 StatusBar provider 的 animationBatchForTransitionState 里（每次下拉/上滑/松手状态更新都会调用）
 //     追加一条叠加动画，参数与按钮完全相同（_baseC2AnimationParametersForTransitionState）：
@@ -211,6 +212,7 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 - (void)_addStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2;
 - (void)_addStatusBarAlphaAnimationToBatch:(id)arg1 transitionState:(id)arg2;
 - (void)_addReducedMotionStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2;
+- (double)_leadingStatusBarAlphaForTransitionState:(id)arg1;
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
 @end
 
@@ -356,6 +358,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 - (void)_addReducedMotionStatusBarStateAnimationToBatch:(id)arg1 transitionState:(id)arg2 {
     if (HFCCAnimEnabled()) return;
     %orig;
+}
+// 叠加的 leading 状态栏副本（overlayLeadingStatusBar，双界面联动来源）不再显示：
+// 否则它和 CC 自己常驻显示的状态栏同时出现会双份重叠；这是叠加动画层的事，不改它自身的其它逻辑。
+- (double)_leadingStatusBarAlphaForTransitionState:(id)arg1 {
+    if (HFCCAnimEnabled()) return 0.0;
+    return %orig;
 }
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
