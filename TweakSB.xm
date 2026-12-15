@@ -1,5 +1,6 @@
 #import "TweakCommon.h"
 #import <objc/runtime.h>
+#import <QuartzCore/QuartzCore.h>
 
 typedef struct SBIconCoordinate {
     NSInteger row;
@@ -145,26 +146,203 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 }
 %end
 
-// CC 状态栏显隐 / 收起动画：解除屏蔽，交还系统原生。
-// 原生 CCUIHeaderPocketView._updateAlpha 用同一个下拉进度乘数(contentAlphaMultiplier
-// × additionalContentAlphaMultiplier)同时驱动状态栏与按钮透明度，自带门槛与渐显，
-// CCUIStatusBar 另有 compactScaleTransform 负责收缩回弹。之前两处 hook 把这条链掐断：
-//  1) setOverlayStatusBarHidden 条件 return 吞掉系统隐藏调用，状态栏该隐不隐；
-//  2) dismissAnimated 按状态栏/手势模式强制 arg1=0，上滑放手直接跳过动画。
-// 现在 1) 纯透传，2) 只认用户「控制中心动画」开关，让原生接管同步/门槛/收缩。
+// ============ CC 状态栏过程动画（自定义 alpha/缩放，跟随控制中心按钮） ============
+// 目标（非全面屏 + 精简手势顶部下拉控制中心，iOS 15.4.1）：
+//  1) 下拉未拉到位时状态栏保持隐藏（和模块按钮同一门槛），不再第一帧就满显；
+//  2) 松手吸附展开时，状态栏和按钮一起做细微收缩回弹 + 弹性渐显；
+//  3) 上滑收起时状态栏随按钮一起弹性收缩渐隐，不再与主屏状态栏重叠；
+//  4) 完全展开后的稳态仍为原生（alpha=1、scale=1）；下拉位置轨迹（header contentTransform）不动。
+// 首版原生思路（3.9.3）只去掉了屏蔽、交还系统，但 CCUIOverlayStatusBarPresentationProvider 里
+// 状态栏的 statusBarAlpha 恒为 1，没有按钮的门槛；overlayLeadingStatusBar（主屏状态栏副本）
+// 又按 1-progress 淡入淡出，正是“提前出现 / 收起重叠”的来源。所以这里按按钮的信号自定义：
+//  - 模块按钮由 transitionState.snappedPresentationProgress（0/1 门槛）+ CASpringAnimation
+//    （alpha 0/1、scale 0.8/1）驱动；这里在 animationBatchForTransitionState: 读同一个门槛，
+//    用同样节奏的 spring 驱动 CCUIStatusBar 的 alpha / 细微 scale（0.93→1）；
+//  - CCUIHeaderPocketView._updateAlpha 原生会用 statusBarAlpha 覆写状态栏 alpha，这里在 %orig
+//    之后把模型值锁到期望状态（只写视图属性、不回调刷新，无递归）；
+//  - overlayLeadingStatusBar 副本直接压 0，交给控制中心自己的状态栏按按钮节奏显隐。
+// 注意：_updateAlpha 在 iOS 15 直接读 ivar（不走 getter），所以不能只 hook getter。
 
-// Fix CC Status Bar Overlay —— 透传，不再拦截系统隐藏调用
+@interface CCUIStatusBar : UIView
+@end
+
+@interface CCUIHeaderPocketView : UIView
+@property(readonly, nonatomic) CCUIStatusBar *statusBar;
+@property(nonatomic) double contentAlphaMultiplier;
+@property(nonatomic) double sensorStatusViewAlpha;
+@property(nonatomic) double statusBarAlpha;
+- (void)_updateAlpha;
+@end
+
+@interface CCUIOverlayTransitionState : NSObject
+- (double)snappedPresentationProgress;
+@end
+
+@interface CCUIOverlayStatusBarPresentationProvider : NSObject
+@property(nonatomic, weak) id viewProvider;
+- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
+- (double)_leadingStatusBarAlphaForTransitionState:(id)arg1;
+@end
+
+@interface CCUIOverlaySlideUpPresentationProvider : NSObject
+@property(nonatomic, weak) id viewProvider;
+- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2;
+@end
+
+@interface CCUIModularControlCenterOverlayViewController : UIViewController
+- (id)overlayHeaderView;
+- (UIView *)overlayLeadingStatusBar;
+- (void)setOverlayStatusBarHidden:(BOOL)arg1;
+- (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2;
+@end
+
+static BOOL HFCCBarShown = NO;
+static const CGFloat kHFCCBarHiddenScale = 0.93;
+
+static BOOL HFCCAnimEnabled(void) {
+    return enabled && isCCStatusbar && statusBarMode != 0;
+}
+
+// 从 provider 或 overlay VC 拿到控制中心自己的状态栏视图
+static CCUIStatusBar *HFCCStatusBarView(id ctx) {
+    id vp = ctx;
+    if ([ctx respondsToSelector:@selector(viewProvider)]) {
+        id p = [ctx viewProvider];
+        if (p) vp = p;
+    }
+    if (![vp respondsToSelector:@selector(overlayHeaderView)]) return nil;
+    id header = [vp overlayHeaderView];
+    if (![header respondsToSelector:@selector(statusBar)]) return nil;
+    id bar = [header statusBar];
+    return [bar isKindOfClass:[UIView class]] ? (CCUIStatusBar *)bar : nil;
+}
+
+// 把状态栏锁定到目标模型值（关闭隐式动画，视觉动画交给显式 CASpringAnimation）
+static void HFCCLockBarModel(CCUIStatusBar *bar, BOOL shown) {
+    if (!bar) return;
+    CGFloat a = shown ? 1.0 : 0.0;
+    CGFloat s = shown ? 1.0 : kHFCCBarHiddenScale;
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    CGFloat diff = bar.alpha - a;
+    if (diff < 0) diff = -diff;
+    if (diff > 0.0001) bar.alpha = a;
+    CGAffineTransform tf = CGAffineTransformMakeScale(s, s);
+    if (!CGAffineTransformEqualToTransform(bar.transform, tf)) bar.transform = tf;
+    [CATransaction commit];
+}
+
+// 切换状态栏显示状态：模型值 + 与模块按钮同节奏的弹性渐显/收缩回弹
+static void HFCCSetBarShown(id ctx, BOOL shown, BOOL animated) {
+    CCUIStatusBar *bar = HFCCStatusBarView(ctx);
+    BOOL changed = (HFCCBarShown != shown);
+    HFCCBarShown = shown;
+    if (!bar) return;
+    CGFloat targetAlpha = shown ? 1.0 : 0.0;
+    CGFloat targetScale = shown ? 1.0 : kHFCCBarHiddenScale;
+    CGFloat fromAlpha = shown ? 0.0 : 1.0;
+    CGFloat fromScale = shown ? kHFCCBarHiddenScale : 1.0;
+    if (animated && changed) {
+        // 从当前呈现值续接（半途回弹时不跳变）
+        CALayer *pl = (CALayer *)[bar.layer presentationLayer];
+        if (pl) {
+            fromAlpha = pl.opacity;
+            CGFloat m11 = pl.transform.m11;
+            if (m11 > 0.05 && m11 < 2.0) fromScale = m11;
+        }
+    }
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    bar.alpha = targetAlpha;
+    bar.transform = CGAffineTransformMakeScale(targetScale, targetScale);
+    [CATransaction commit];
+    if (!animated || !changed || !bar.layer) return;
+    CASpringAnimation *oa = [CASpringAnimation animationWithKeyPath:@"opacity"];
+    oa.fromValue = @(fromAlpha);
+    oa.toValue = @(targetAlpha);
+    oa.mass = 1.0;
+    oa.stiffness = 300.0;
+    oa.damping = 22.0;
+    oa.initialVelocity = 0.0;
+    oa.duration = [oa settlingDuration];
+    [bar.layer addAnimation:oa forKey:@"hfCCBarOpacity"];
+
+    CASpringAnimation *sa = [CASpringAnimation animationWithKeyPath:@"transform.scale"];
+    sa.fromValue = @(fromScale);
+    sa.toValue = @(targetScale);
+    sa.mass = 1.0;
+    sa.stiffness = 300.0;
+    sa.damping = 22.0;
+    sa.initialVelocity = 0.0;
+    sa.duration = [sa settlingDuration];
+    [bar.layer addAnimation:sa forKey:@"hfCCBarScale"];
+}
+
+// CC 状态栏显隐：当「控制中心状态栏」开启且非原生状态栏模式时接管；否则保持原逻辑
 %hook CCUIModularControlCenterOverlayViewController
 - (void)setOverlayStatusBarHidden:(BOOL)arg1 {
+    if (!isCCStatusbar || statusBarMode == 0) return;
     %orig;
+    if (!enabled) return;
+    if (!arg1) {
+        // 准备呈现：系统刚把副本/状态栏直接置 1，这里压回去，等吸附展开时随按钮弹出
+        HFCCSetBarShown(self, NO, NO);
+        UIView *leading = [self overlayLeadingStatusBar];
+        if (leading) {
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            leading.alpha = 0.0;
+            [CATransaction commit];
+        }
+    } else {
+        HFCCSetBarShown(self, NO, NO);
+    }
 }
 %end
 
-// CC StatusBar —— 回到原版：仅当用户关闭「控制中心动画」时才去动画
+// CC StatusBar —— 保留关闭动画修复：仅当用户关闭「控制中心动画」时才去动画
 %hook CCUIModularControlCenterOverlayViewController
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2 {
     if (!isCCAnimation) arg1 = 0;
     %orig(arg1, arg2);
+}
+%end
+
+// 状态栏模型值锁定：原生 _updateAlpha 用 statusBarAlpha(恒1) 覆盖 alpha，这里之后改回按钮节奏
+%hook CCUIHeaderPocketView
+- (void)_updateAlpha {
+    %orig;
+    if (!HFCCAnimEnabled()) return;
+    HFCCLockBarModel([self statusBar], HFCCBarShown);
+}
+%end
+
+// 状态栏呈现提供器（顶部下拉/全面屏样式）：跟随模块按钮的 snapped 门槛 + spring
+%hook CCUIOverlayStatusBarPresentationProvider
+- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
+    id batch = %orig;
+    if (HFCCAnimEnabled() && [arg1 respondsToSelector:@selector(snappedPresentationProgress)]) {
+        double snapped = [(CCUIOverlayTransitionState *)arg1 snappedPresentationProgress];
+        HFCCSetBarShown(self, snapped >= 0.5, YES);
+    }
+    return batch;
+}
+// 主屏状态栏副本按 1-progress 淡入淡出，是提前出现/双状态栏重叠的来源，压 0
+- (double)_leadingStatusBarAlphaForTransitionState:(id)arg1 {
+    if (HFCCAnimEnabled()) return 0.0;
+    return %orig;
+}
+%end
+
+// 兜底：SlideUp 样式（底部上滑）也走同一套门槛逻辑
+%hook CCUIOverlaySlideUpPresentationProvider
+- (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
+    id batch = %orig;
+    if (HFCCAnimEnabled() && [arg1 respondsToSelector:@selector(snappedPresentationProgress)]) {
+        double snapped = [(CCUIOverlayTransitionState *)arg1 snappedPresentationProgress];
+        HFCCSetBarShown(self, snapped >= 0.5, YES);
+    }
+    return batch;
 }
 %end
 
