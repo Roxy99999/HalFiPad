@@ -1049,6 +1049,62 @@ static CGFloat offset = 0;
 %end
 %end
 
+// Modern Launch Blur
+// iOS 15 的“主屏背景模糊”由转场 modifier 的 homeScreenBackdropBlurType 决定：
+//   1 = 老 Home 键机型（无那层模糊），3 = 全面屏手势的模糊，2 = 分屏/Deck。
+// 上滑回桌面用的是 SBHomeGestureToHomeSwitcherModifier，硬编码 3，所以已经有模糊；
+// 而打开应用 / Home 键返回用的是下面这些 modifier，它们返回 hasHomeButton ? 1 : 3。
+// HalFiPad 虽然把 BSPlatform 的 homeButtonType 改成了 2，但 SBFEffectiveHomeButtonType()
+// 仍返回物理 Home 键，于是 hasHomeButton = YES，这些转场就落到了 1，完全没有模糊。
+// 这里只把模糊类型强制成 3，不动手势判定、安全区、状态栏，避免影响已经正常的部分。
+@interface NSObject (HFBlurTypeQuery)
+- (long long)homeScreenBackdropBlurType;
+- (double)homeScreenBackdropBlurProgress;
+@end
+
+%group ModernLaunchBlur
+
+// 从主屏点图标打开应用（icon zoom）
+%hook SBHomeScreenZoomSwitcherModifier
+- (long long)homeScreenBackdropBlurType {
+    return 3;
+}
+- (double)homeScreenBackdropBlurProgress {
+    double p = %orig;
+    return p > 0.01 ? p : 0.8;
+}
+%end
+
+// 图标缩放进入/退出全屏（Home 键返回也会走这里）
+%hook SBFullScreenToHomeIconZoomSwitcherModifier
+- (long long)homeScreenBackdropBlurType {
+    return 3;
+}
+%end
+
+// 上滑过程中居中的缩放回桌面
+%hook SBFullScreenToHomeCenterZoomDownSwitcherModifier
+- (long long)homeScreenBackdropBlurType {
+    return 3;
+}
+%end
+
+// 用力按 Home 键/长按回桌面
+%hook SBForcePressToHomeSwitcherModifier
+- (long long)homeScreenBackdropBlurType {
+    return 3;
+}
+%end
+
+// 从多任务卡片进入应用
+%hook SBDeckToFullScreenSwitcherModifier
+- (long long)homeScreenBackdropBlurType {
+    return 3;
+}
+%end
+
+%end
+
 static void updatePrefs() {
     @autoreleasepool {
         NSString *path = HFPREFS_PATH;
@@ -1151,6 +1207,8 @@ static void updatePrefs() {
                 if (gesturesMode == 4) {
                     %init(MiniatureGesture);
                 } else {
+                    // 精简手势下补上打开应用 / Home 键返回的主屏模糊
+                    %init(ModernLaunchBlur);
                     if(@available(iOS 14.0, *)) {
                         %init(FixiOS14);
                     }

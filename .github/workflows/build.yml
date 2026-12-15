@@ -12,22 +12,22 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
-      - name: Install build tools
+      # Intel macOS 的 Homebrew 已不提供 bottle，源码编译要近半小时。
+      # 直接用预编译 ldid；deb 打包用仓库内 pack_deb.py，不依赖 dpkg。
+      - name: Install ldid (prebuilt)
         run: |
-          brew install dpkg ldid || echo "::notice::brew returned non-zero (likely openssl link warning)"
-          brew link --overwrite openssl@3 2>/dev/null || true
-          if ! command -v dpkg-deb >/dev/null || ! command -v ldid >/dev/null; then
-            echo "::notice::tools still missing, retry after link fix"
-            brew unlink openssl@1.1 2>/dev/null || true
-            brew link --overwrite openssl@3 2>/dev/null || true
-            brew install dpkg ldid || true
-          fi
-          echo "dpkg-deb=$(command -v dpkg-deb) ldid=$(command -v ldid)"
-          test -x "$(command -v dpkg-deb)" && test -x "$(command -v ldid)"
+          mkdir -p "$HOME/.ffstools"
+          curl -fsSL -o "$HOME/.ffstools/ldid" \
+            https://github.com/ProcursusTeam/ldid/releases/download/v2.1.5-procursus8/ldid_macosx_x86_64
+          chmod +x "$HOME/.ffstools/ldid"
+          echo "$HOME/.ffstools" >> "$GITHUB_PATH"
+          test -x "$HOME/.ffstools/ldid"
+          python3 --version
 
       - name: Install Theos (SDK included as submodule)
         run: |
-          git clone --recursive https://github.com/theos/theos.git "$HOME/theos"
+          git clone --depth 1 --recurse-submodules --shallow-submodules \
+            https://github.com/theos/theos.git "$HOME/theos"
           echo "THEOS=$HOME/theos" >> "$GITHUB_ENV"
 
       - name: Compile tweak

@@ -58,5 +58,5 @@ chmod 0755 "$BUNDLE_DIR/HalFiPadPrefs.bundle/HalFiPadPrefs"
 
 # 6) 打包
 cd "$STAGE"
-dpkg-deb -Zgzip -b . "$ROOT/HalFiPad.deb" || exit 1
-echo "DEB: $ROOT/HalFiPad.deb ($(stat -f%z "$ROOT/HalFiPad.deb" 2>/dev/null || stat -c%s "$ROOT/HalFiPad.deb") bytes)"
+python3 "$ROOT/pack_deb.py" "$STAGE" "$ROOT/HalFiPad.deb" || exit 1
+[ -s "$ROOT/HalFiPad.deb" ] || { echo "::error::empty deb"; exit 1; }
