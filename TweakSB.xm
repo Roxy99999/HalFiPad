@@ -1,4 +1,5 @@
 #import "TweakCommon.h"
+#import <objc/runtime.h>
 
 typedef struct SBIconCoordinate {
     NSInteger row;
@@ -55,7 +56,7 @@ static void HFSetStyleOpacity(MTLumaDodgePillStyleSettings *s, double add, doubl
 static void HFApplyHomeBarStyle(void) {
     Class pillClass = objc_getClass("MTLumaDodgePillSettings");
     if (!pillClass) return;
-    MTLumaDodgePillSettings *settings = (MTLumaDodgePillSettings *)[pillClass performSelector:@selector(sharedInstance)];
+    MTLumaDodgePillSettings *settings = (MTLumaDodgePillSettings *)[(id)pillClass sharedInstance];
     if (!settings) return;
     if (HomeBarEdgeSpacing > 0 && fabs([settings edgeSpacing] - (double)HomeBarEdgeSpacing) > 0.01)
         [settings setEdgeSpacing:(double)HomeBarEdgeSpacing];
