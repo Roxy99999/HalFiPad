@@ -201,10 +201,6 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 @property(readonly, nonatomic, getter=isInteractive) BOOL interactive;
 @end
 
-@interface CCUIAnimation : NSObject
-+ (id)animationWithParameters:(id)arg1 animations:(void (^)(void))arg2;
-@end
-
 @interface CCUIAnimationBatch : NSObject
 - (void)addAnimation:(id)arg1;
 @end
@@ -322,7 +318,14 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
         HFCCDiagFlush(NO);
     };
-    id anim = [CCUIAnimation animationWithParameters:params animations:animBlock];
+    // CCUIAnimation 是私有类：用 objc_getClass + objc_msgSend，避免链接器强引用类符号
+    id anim = nil;
+    Class animCls = objc_getClass("CCUIAnimation");
+    SEL asel = @selector(animationWithParameters:animations:);
+    if (animCls && [animCls respondsToSelector:asel]) {
+        id heapBlock = [animBlock copy];
+        anim = ((id (*)(id, SEL, id, id))objc_msgSend)((id)animCls, asel, params, heapBlock);
+    }
     if (anim && [batch respondsToSelector:@selector(addAnimation:)]) {
         ((void (*)(id, SEL, id))objc_msgSend)(batch, @selector(addAnimation:), anim);
     } else {
