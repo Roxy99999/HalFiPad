@@ -188,6 +188,10 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 // 3.9.22（常驻状态栏）：竖屏下拦截 setOverlayStatusBarHidden:YES，系统不再隐藏桌面/App
 //    顶部那条常驻状态栏；CC 自己那条状态栏及 3.9.21 的动画完全不动，两条同时可见。
 //    横屏不拦（用户要求横屏排除），保持原生行为。
+// 3.9.23：修 3.9.22 实测「下拉后/中断返回后常驻栏仍消失、注销前一直不恢复」——
+//    根因是上面这套里 leading 常驻副本的 alpha 仍被 3.9.7 的 hook 取 0 淡出且中断后停在 0；
+//    现在竖屏把 _leadingStatusBarAlphaForTransitionState: 改成恒 1，常驻栏全程不消失；
+//    展开时由 CC 背景模糊自然盖住。横屏两条 hook 都不生效。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
 //  格式 P(1=StatusBar provider) p进度*100 i交互 f当前叠加抬升pt a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
@@ -251,6 +255,12 @@ static void HFCCDiagFlush(BOOL force) {
 
 static BOOL HFCCAnimEnabled(void) {
     return enabled && isCCStatusbar;
+}
+
+// 3.9.23：常驻状态栏常显只做竖屏（用户要求横屏排除）
+static BOOL HFCCPortrait(void) {
+    UIInterfaceOrientation o = [[UIApplication sharedApplication] statusBarOrientation];
+    return !UIInterfaceOrientationIsLandscape(o);
 }
 
 // 3.9.21：当前方向下的「状态栏动画起始高度」(pt)。竖屏、横屏各用各的调节值。
@@ -359,10 +369,7 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 // 系统就永远不会隐藏常驻栏；CC 自己那条状态栏和 3.9.21 的动画完全不动。
 // 横屏不拦（用户要求横屏排除），照旧走原生。
 - (void)setOverlayStatusBarHidden:(BOOL)arg1 {
-    if (arg1 && HFCCAnimEnabled()) {
-        UIInterfaceOrientation o = [[UIApplication sharedApplication] statusBarOrientation];
-        if (!UIInterfaceOrientationIsLandscape(o)) return;
-    }
+    if (arg1 && HFCCAnimEnabled() && HFCCPortrait()) return;
     %orig(arg1);
 }
 - (void)dismissAnimated:(bool)arg1 withCompletionHandler:(id)arg2 {
@@ -386,10 +393,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
     if (HFCCAnimEnabled()) return;
     %orig;
 }
-// 叠加的 leading 状态栏副本（overlayLeadingStatusBar，双界面联动来源）不再显示：
-// 否则它和 CC 自己常驻显示的状态栏同时出现会双份重叠；这是叠加动画层的事，不改它自身的其它逻辑。
+// 3.9.23：leading 常驻状态栏副本（overlayLeadingStatusBar，位于屏幕顶部原位）恒显。
+// 3.9.7 曾把它压成 0 以避免和 CC 状态栏双份，但那正是「常驻状态栏下拉后消失、中断返回仍不恢复、
+// 直到注销才恢复」的根因：原生 alpha 动画取 0 把它淡出，中断后停在 0。
+// 用户要常驻栏全程存在、展开后由 CC 背景模糊自然盖住 → 这里返回 1.0，不再淡出。
 - (double)_leadingStatusBarAlphaForTransitionState:(id)arg1 {
-    if (HFCCAnimEnabled()) return 0.0;
+    if (HFCCAnimEnabled() && HFCCPortrait()) return 1.0;
     return %orig;
 }
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
