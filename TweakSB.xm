@@ -19,50 +19,54 @@ typedef struct SBIconCoordinate {
 @property (nonatomic, retain) UIControl *cameraButton;
 @end
 
-// Home Indicator 深浅色透明度（MaterialKit 私有样式对象）
-@interface MTLumaDodgePillStyleSettings : NSObject
-- (double)colorAddOpacity;
-- (double)lumaMapPlusColorOpacity;
-- (void)setColorAddOpacity:(double)arg1;
-- (void)setLumaMapPlusColorOpacity:(double)arg1;
+@interface MTLumaDodgePillSettings : NSObject
+- (double)minWidth;
+- (double)maxWidth;
+- (double)height;
 @end
 
-@interface MTLumaDodgePillSettings : NSObject
-+ (instancetype)sharedInstance;
-- (MTLumaDodgePillStyleSettings *)whiteSettings;
-- (MTLumaDodgePillStyleSettings *)blackSettings;
-- (MTLumaDodgePillStyleSettings *)graySettings;
-- (double)edgeSpacing;
-- (void)setEdgeSpacing:(double)arg1;
+// 样式对象的透明度 getter：系统刷新样式时读取，写到 layer filter 的 inputAmount
+@interface MTLumaDodgePillStyleSettings : NSObject
+- (double)lumaMapPlusColorOpacity;
 @end
 
 NSInteger screenRound, appDockRound, appSwitcherRound;
-NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
+NSInteger HomeBarWidth, HomeBarWidthLandscape, HomeBarHeight, HomeBarHeightLandscape, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
 
-// 小白条距底部距离(pt) 与深浅色透明度(0.0~1.0)
+// 小白条距底部距离(pt)
 NSInteger HomeBarEdgeSpacing;
-double HomeBarDarkAlpha, HomeBarLightAlpha;
+// 竖屏/横屏横条透明度(0=隐藏, 1=显示)
+double HomeBarPortraitAlpha, HomeBarLandscapeAlpha;
 
-// 说明：透明度改为 hook getter 纯读取返回，不再主动写 MaterialKit 样式对象。
-// 之前在 MTLumaDodgePillView _updateStyle 里主动 setOpacity，系统样式刷新会把值重置，
-// 于是「写属性 -> 触发 _updateStyle -> 又写属性」无限递归，导致 SpringBoard 卡死。
-// 系统取透明度靠读 lumaMapPlusColorOpacity getter，故直接在该 getter 返回自定义值：
-// 零写入、零递归，且每次刷新样式即时生效。用关联对象区分该 StyleSettings 属于白条还是黑条。
-static char kHFStyleKind;
-static int HFStyleKind(MTLumaDodgePillStyleSettings *s) {
-    int k = [objc_getAssociatedObject(s, &kHFStyleKind) intValue];
-    if (k != 0) return k;
-    // 兜底：getter 尚未打标记时，用指针比较确定归属（只读，不写属性，不会触发刷新）
-    Class pillClass = objc_getClass("MTLumaDodgePillSettings");
-    id settings = [(id)pillClass sharedInstance];
-    if (settings) {
-        if ([settings whiteSettings] == s) k = 1;
-        else if ([settings blackSettings] == s) k = 2;
-        else if ([settings graySettings] == s) k = 3;
-        if (k != 0) objc_setAssociatedObject(s, &kHFStyleKind, @(k), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+// 方向判断：优先状态栏方向，未知时用 windowScene，再退化到主屏 bounds
+static BOOL HFIsLandscape(void) {
+    UIApplication *app = [UIApplication sharedApplication];
+    UIInterfaceOrientation o = [app statusBarOrientation];
+    if (o == UIInterfaceOrientationUnknown && @available(iOS 13.0, *)) {
+        o = (UIInterfaceOrientation)[[[app keyWindow] windowScene] interfaceOrientation];
     }
-    return k;
+    if (o == UIInterfaceOrientationUnknown) {
+        CGRect b = [[UIScreen mainScreen] bounds];
+        return CGRectGetWidth(b) > CGRectGetHeight(b);
+    }
+    return UIInterfaceOrientationIsLandscape(o);
+}
+
+// 横竖屏宽度：系统的 minWidth/maxWidth 是宽度插值的两端，sizeThatFits: 与
+// suggestedSizeForContentWidth:withSettings: 都通过 getter 读取。
+// 因此 hook getter 按当前方向返回对应偏好值 —— 纯读取、零写入、零递归，转屏即时生效。
+static double HFHomeBarWidth(void) {
+    return HFIsLandscape() ? (double)HomeBarWidthLandscape : (double)HomeBarWidth;
+}
+
+static double HFHomeBarHeight(void) {
+    return HFIsLandscape() ? (double)HomeBarHeightLandscape : (double)HomeBarHeight;
+}
+
+// 透明度同理按方向取值(0/1)，可实现「竖屏隐藏横条、横屏只留小横条」
+static double HFHomeBarAlpha(void) {
+    return HFIsLandscape() ? HomeBarLandscapeAlpha : HomeBarPortraitAlpha;
 }
 
 //iPad features
@@ -612,23 +616,25 @@ int applicationDidFinishLaunching;
 // HomeBar Custom
 %group HomeBarCustom
 %hook MTLumaDodgePillSettings
--(void)setMinWidth:(double)arg1 {
-    arg1 = HomeBarWidth;
-    %orig;
+// 宽度按竖屏/横屏分别取值：hook getter 纯读取，转屏即时生效，不写属性故不会递归。
+// 偏好异常(<=0)时回落到系统原生值，避免尺寸变 0。
+-(double)minWidth {
+    double w = HFHomeBarWidth();
+    return w > 0 ? w : %orig;
+}
+-(double)maxWidth {
+    double w = HFHomeBarWidth();
+    return w > 0 ? w : %orig;
 }
 
--(void)setMaxWidth:(double)arg1 {
-    arg1 = HomeBarWidth;
-    %orig;
+// 高度按竖屏/横屏分别取值，同样是纯读取 getter
+-(double)height {
+    double h = HFHomeBarHeight();
+    return h > 0 ? h : %orig;
 }
 
 -(void)setCornerRadius:(double)arg1 {
     arg1 = HomeBarRadius;
-    %orig;
-}
-
--(void)setHeight:(double)arg1 {
-    arg1 = HomeBarHeight;
     %orig;
 }
 
@@ -637,34 +643,13 @@ int applicationDidFinishLaunching;
     if (HomeBarEdgeSpacing > 0) arg1 = (double)HomeBarEdgeSpacing;
     %orig;
 }
-
-// 给三套样式对象打标记：1=白条(深色背景), 2=黑条(浅色背景), 3=灰条(跟随浅色)
--(MTLumaDodgePillStyleSettings *)whiteSettings {
-    MTLumaDodgePillStyleSettings *s = %orig;
-    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(1), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return s;
-}
--(MTLumaDodgePillStyleSettings *)blackSettings {
-    MTLumaDodgePillStyleSettings *s = %orig;
-    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(2), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return s;
-}
--(MTLumaDodgePillStyleSettings *)graySettings {
-    MTLumaDodgePillStyleSettings *s = %orig;
-    if (s) objc_setAssociatedObject(s, &kHFStyleKind, @(3), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-    return s;
-}
 %end
 
-// 透明度：hook getter 直接返回自定义值 —— 纯读取、零写入，从根本上杜绝递归死机。
-// 系统每次刷新样式时都会调这个 getter 取透明度写到 layer filter，因此新值即时生效。
-// kind=1 白条(深色背景)用 HomeBarDarkAlpha；kind=2/3 黑/灰条(浅色背景)用 HomeBarLightAlpha。
+// 透明度按竖屏/横屏取值(0=隐藏, 1=显示)：hook getter 纯读取，杜绝主动写导致的递归死机。
+// 系统每次刷新样式都会读该 getter 写到 layer filter，故转屏即时生效。
 %hook MTLumaDodgePillStyleSettings
 -(double)lumaMapPlusColorOpacity {
-    int kind = HFStyleKind(self);
-    if (kind == 1) return HomeBarDarkAlpha;
-    if (kind == 2 || kind == 3) return HomeBarLightAlpha;
-    return %orig;
+    return HFHomeBarAlpha();
 }
 %end
 %end
@@ -1199,13 +1184,17 @@ static void updatePrefs() {
             screenRound = intValueForKey(@"screenRound", prefs);
             appDockRound = intValueForKey(@"roundAppDock", prefs);
             appSwitcherRound = intValueForKey(@"appSwitcherRound", prefs);
+            // 竖屏/横屏分开；老用户升级后横屏键不存在时回落到竖屏值
             HomeBarWidth = intValueForKey(@"homeBarWidth", prefs);
+            HomeBarWidthLandscape = (NSInteger)doubleValueForKeyOrDefault(@"homeBarWidthLandscape", prefs, (double)HomeBarWidth);
             HomeBarHeight = intValueForKey(@"homeBarHeight", prefs);
+            HomeBarHeightLandscape = (NSInteger)doubleValueForKeyOrDefault(@"homeBarHeightLandscape", prefs, (double)HomeBarHeight);
             HomeBarRadius = intValueForKey(@"homeBarRadius", prefs);
-            // 小白条距底部距离(pt) 与深浅透明度(0~1)，默认等价系统原生
+            // 小白条距底部距离(pt)，默认等价系统原生
             HomeBarEdgeSpacing = (NSInteger)doubleValueForKeyOrDefault(@"homeBarEdgeSpacing", prefs, 8);
-            HomeBarDarkAlpha = doubleValueForKeyOrDefault(@"homeBarDarkAlpha", prefs, 1.0);
-            HomeBarLightAlpha = doubleValueForKeyOrDefault(@"homeBarLightAlpha", prefs, 1.0);
+            // 竖屏/横屏透明度(0=隐藏, 1=显示)，默认都显示
+            HomeBarPortraitAlpha = doubleValueForKeyOrDefault(@"homeBarPortraitAlpha", prefs, 1.0);
+            HomeBarLandscapeAlpha = doubleValueForKeyOrDefault(@"homeBarLandscapeAlpha", prefs, 1.0);
             //iPad features:
             isiPadDock = boolValueForKey(@"ipadDock", prefs);
             isiPadMultitask = boolValueForKey(@"iPadMultitask", prefs);

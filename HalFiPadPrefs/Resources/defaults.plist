@@ -57,15 +57,19 @@
 	<false/>
 	<key>homeBarWidth</key>
 	<integer>134</integer>
+	<key>homeBarWidthLandscape</key>
+	<integer>100</integer>
 	<key>homeBarHeight</key>
+	<integer>5</integer>
+	<key>homeBarHeightLandscape</key>
 	<integer>5</integer>
 	<key>homeBarRadius</key>
 	<integer>3</integer>
 	<key>homeBarEdgeSpacing</key>
 	<integer>8</integer>
-	<key>homeBarDarkAlpha</key>
+	<key>homeBarPortraitAlpha</key>
 	<real>1</real>
-	<key>homeBarLightAlpha</key>
+	<key>homeBarLandscapeAlpha</key>
 	<real>1</real>
 
 	<key>lsShortcuts</key>

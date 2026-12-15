@@ -66,7 +66,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>◦ 宽度：</string>
+			<string>◦ 竖屏宽度：</string>
 			<key>id</key>
 			<string>widthID</string>
 		</dict>
@@ -96,7 +96,37 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>◦ 高度：</string>
+			<string>◦ 横屏宽度：</string>
+			<key>id</key>
+			<string>widthLandscapeID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>100.0</real>
+			<key>key</key>
+			<string>homeBarWidthLandscape</string>
+			<key>max</key>
+			<real>350.0</real>
+			<key>min</key>
+			<integer>10</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>widthLandscapeID2</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>◦ 竖屏高度：</string>
 			<key>id</key>
 			<string>heightID</string>
 		</dict>
@@ -121,6 +151,36 @@
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 			<key>id</key>
 			<string>heightID2</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>◦ 横屏高度：</string>
+			<key>id</key>
+			<string>heightLandscapeID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<integer>5</integer>
+			<key>key</key>
+			<string>homeBarHeightLandscape</string>
+			<key>max</key>
+			<integer>20</integer>
+			<key>min</key>
+			<integer>1</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>heightLandscapeID2</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -186,9 +246,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>◦ 深色背景透明度（白条）：</string>
+			<string>◦ 竖屏横条（1显示 / 0隐藏）：</string>
 			<key>id</key>
-			<string>darkAlphaID</string>
+			<string>portraitAlphaID</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -198,7 +258,7 @@
 			<key>default</key>
 			<real>1</real>
 			<key>key</key>
-			<string>homeBarDarkAlpha</string>
+			<string>homeBarPortraitAlpha</string>
 			<key>max</key>
 			<real>1</real>
 			<key>min</key>
@@ -210,15 +270,15 @@
 			<key>PostNotification</key>
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 			<key>id</key>
-			<string>darkAlphaID2</string>
+			<string>portraitAlphaID2</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>◦ 浅色背景透明度（黑条）：</string>
+			<string>◦ 横屏横条（1显示 / 0隐藏）：</string>
 			<key>id</key>
-			<string>lightAlphaID</string>
+			<string>landscapeAlphaID</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -228,7 +288,7 @@
 			<key>default</key>
 			<real>1</real>
 			<key>key</key>
-			<string>homeBarLightAlpha</string>
+			<string>homeBarLandscapeAlpha</string>
 			<key>max</key>
 			<real>1</real>
 			<key>min</key>
@@ -240,7 +300,7 @@
 			<key>PostNotification</key>
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 			<key>id</key>
-			<string>lightAlphaID2</string>
+			<string>landscapeAlphaID2</string>
 		</dict>
 	</array>
 	<key>title</key>
