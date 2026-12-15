@@ -51,8 +51,11 @@ static void HFSetStyleOpacity(MTLumaDodgePillStyleSettings *s, double add, doubl
 }
 
 // 把自定义的距离与深浅透明度应用到 Pill 样式对象
+// 用 objc_getClass 动态取类，避免生成 MaterialKit 静态符号（tweak 未链接该 framework）
 static void HFApplyHomeBarStyle(void) {
-    MTLumaDodgePillSettings *settings = [MTLumaDodgePillSettings sharedInstance];
+    Class pillClass = objc_getClass("MTLumaDodgePillSettings");
+    if (!pillClass) return;
+    MTLumaDodgePillSettings *settings = (MTLumaDodgePillSettings *)[pillClass performSelector:@selector(sharedInstance)];
     if (!settings) return;
     if (HomeBarEdgeSpacing > 0 && fabs([settings edgeSpacing] - (double)HomeBarEdgeSpacing) > 0.01)
         [settings setEdgeSpacing:(double)HomeBarEdgeSpacing];
