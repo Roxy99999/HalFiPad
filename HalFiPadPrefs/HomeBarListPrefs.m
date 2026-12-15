@@ -10,65 +10,59 @@
 @end
 
 @implementation HomeBarListPrefs
-
-// 跟随「自定义尺寸」开关显隐的标题与滑块，顺序必须与 CustomHomeBar.plist 一致
-- (NSArray *)customIDs {
-    return @[@"widthID", @"widthID2", @"widthLandscapeID", @"widthLandscapeID2",
-             @"heightID", @"heightID2", @"heightLandscapeID", @"heightLandscapeID2",
-             @"radiusID", @"radiusID2", @"edgeSpacingID", @"edgeSpacingID2",
-             @"portraitAlphaID", @"portraitAlphaID2", @"landscapeAlphaID", @"landscapeAlphaID2"];
-}
-
 - (NSArray *)specifiers {
-    if (_specifiers == nil) {
-        _specifiers = [self loadSpecifiersFromPlistName:@"CustomHomeBar" target:self];
+	if (_specifiers == nil) {
+		NSMutableArray *testingSpecs = _specifiers = [self loadSpecifiersFromPlistName:@"CustomHomeBar" target:self];
+        _specifiers = testingSpecs;
     }
 
+    NSArray *chosenIDs = @[@"widthID", @"widthID2", @"heightID", @"heightID2", @"radiusID", @"radiusID2", @"edgeSpacingID", @"edgeSpacingID2", @"darkAlphaID", @"darkAlphaID2", @"lightAlphaID", @"lightAlphaID2"];
     self.savedSpecifiers = [[NSMutableDictionary alloc] init];
-    for (PSSpecifier *specifier in _specifiers) {
-        NSString *sid = [specifier propertyForKey:@"id"];
-        if (sid && [[self customIDs] containsObject:sid]) {
-            [self.savedSpecifiers setObject:specifier forKey:sid];
+    for(PSSpecifier *specifier in _specifiers) {
+        if([chosenIDs containsObject:[specifier propertyForKey:@"id"]]) {
+            [self.savedSpecifiers setObject:specifier forKey:[specifier propertyForKey:@"id"]];
         }
     }
-    return _specifiers;
-}
 
-- (NSDictionary *)prefs {
-    return [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"];
-}
-
-- (void)hideCustomCells:(BOOL)animated {
-    for (NSString *sid in [self customIDs]) {
-        PSSpecifier *sp = self.savedSpecifiers[sid];
-        if (sp && [self containsSpecifier:sp]) {
-            [self removeContiguousSpecifiers:@[sp] animated:animated];
-        }
-    }
-}
-
-- (void)showCustomCells:(BOOL)animated {
-    NSString *after = @"sizeCustomID";
-    for (NSString *sid in [self customIDs]) {
-        PSSpecifier *sp = self.savedSpecifiers[sid];
-        if (sp && ![self containsSpecifier:sp]) {
-            [self insertContiguousSpecifiers:@[sp] afterSpecifierID:after animated:animated];
-        }
-        after = sid;
-    }
+	return _specifiers;
 }
 
 -(void)viewDidLoad {
-    [super viewDidLoad];
-    if (![[self prefs][@"homeBarCustom"] boolValue]) {
-        [self hideCustomCells:YES];
+	[super viewDidLoad];
+
+    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"];
+    if(![prefs[@"homeBarCustom"] boolValue]) {
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] animated:YES];
     }
 }
 
 -(void)reloadSpecifiers {
     [super reloadSpecifiers];
-    if (![[self prefs][@"homeBarCustom"] boolValue]) {
-        [self hideCustomCells:NO];
+    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"];
+    if(![prefs[@"homeBarCustom"] boolValue]) {
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] animated:NO];
     }
 }
 
@@ -92,9 +86,40 @@
     }
 
     NSString *key = [specifier propertyForKey:@"key"];
-    if ([key isEqualToString:@"homeBarCustom"]) {
-        if (![value boolValue]) [self hideCustomCells:YES];
-        else [self showCustomCells:YES];
+    if([key isEqualToString:@"homeBarCustom"]) {
+        if(![value boolValue]) {
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID"]] animated:YES];
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"widthID2"]] animated:YES];
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID"]] animated:YES];
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] animated:YES];
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] animated:YES];
+            [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] animated:YES];
+        } else {
+            if(![self containsSpecifier:self.savedSpecifiers[@"widthID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"widthID"]] afterSpecifierID:@"sizeCustomID" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"widthID2"]] afterSpecifierID:@"widthID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"heightID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"heightID"]] afterSpecifierID:@"widthID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] afterSpecifierID:@"heightID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"radiusID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] afterSpecifierID:@"heightID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] afterSpecifierID:@"radiusID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"edgeSpacingID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] afterSpecifierID:@"radiusID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] afterSpecifierID:@"edgeSpacingID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"darkAlphaID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] afterSpecifierID:@"edgeSpacingID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] afterSpecifierID:@"darkAlphaID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"lightAlphaID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] afterSpecifierID:@"darkAlphaID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] afterSpecifierID:@"lightAlphaID" animated:YES];
+            }
+        }
     }
 }
 @end
