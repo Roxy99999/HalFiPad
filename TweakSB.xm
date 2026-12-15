@@ -35,6 +35,14 @@ typedef struct SBIconCoordinate {
 - (void)setEdgeSpacing:(double)arg1;
 @end
 
+NSInteger screenRound, appDockRound, appSwitcherRound;
+NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
+NSInteger batteryColorMode, gesturesMode;
+
+// 小白条距底部距离(pt) 与深浅色透明度(0.0~1.0)
+NSInteger HomeBarEdgeSpacing;
+double HomeBarDarkAlpha, HomeBarLightAlpha;
+
 // 仅当数值真正变化时才写入，避免 PTSettings 的 KVO 触发 _updateStyle 递归
 static void HFSetStyleOpacity(MTLumaDodgePillStyleSettings *s, double add, double amount) {
     if (!s) return;
@@ -53,14 +61,6 @@ static void HFApplyHomeBarStyle(void) {
     HFSetStyleOpacity([settings blackSettings], 0.0, HomeBarLightAlpha);
     HFSetStyleOpacity([settings graySettings], 0.5, HomeBarLightAlpha);
 }
-
-NSInteger screenRound, appDockRound, appSwitcherRound;
-NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
-NSInteger batteryColorMode, gesturesMode;
-
-// 小白条距底部距离(pt) 与深浅色透明度(0.0~1.0)
-NSInteger HomeBarEdgeSpacing;
-double HomeBarDarkAlpha, HomeBarLightAlpha;
 
 //iPad features
 BOOL isiPadDock, isInAppDock, isRecentApp;
