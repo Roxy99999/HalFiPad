@@ -13,6 +13,12 @@ static bool boolValueForKey(NSString *key, NSDictionary const *prefs) {
     return [[prefs objectForKey:key] boolValue];
 }
 
+// 浮点偏好读取，键缺失时返回默认值（老用户升级后新键可能不存在）
+static double doubleValueForKeyOrDefault(NSString *key, NSDictionary const *prefs, double def) {
+    id v = [prefs objectForKey:key];
+    return v ? [v doubleValue] : def;
+}
+
 // 用户偏好文件：/User 是 /var/mobile 的软链，rootless / 隐根下均有效
 #define HFPREFS_PATH @"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"
 

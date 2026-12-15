@@ -16,7 +16,7 @@
         _specifiers = testingSpecs;
     }
 
-    NSArray *chosenIDs = @[@"widthID", @"widthID2", @"heightID", @"heightID2", @"radiusID", @"radiusID2"];
+    NSArray *chosenIDs = @[@"widthID", @"widthID2", @"heightID", @"heightID2", @"radiusID", @"radiusID2", @"edgeSpacingID", @"edgeSpacingID2", @"darkAlphaID", @"darkAlphaID2", @"lightAlphaID", @"lightAlphaID2"];
     self.savedSpecifiers = [[NSMutableDictionary alloc] init];
     for(PSSpecifier *specifier in _specifiers) {
         if([chosenIDs containsObject:[specifier propertyForKey:@"id"]]) {
@@ -38,6 +38,12 @@
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] animated:YES];
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] animated:YES];
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] animated:YES];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] animated:YES];
     }
 }
 
@@ -51,6 +57,12 @@
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"heightID2"]] animated:NO];
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] animated:NO];
         [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] animated:NO];
+        [self removeContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] animated:NO];
     }
 }
 
@@ -94,6 +106,18 @@
             if(![self containsSpecifier:self.savedSpecifiers[@"radiusID"]]) {
                 [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID"]] afterSpecifierID:@"heightID2" animated:YES];
                 [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"radiusID2"]] afterSpecifierID:@"radiusID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"edgeSpacingID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID"]] afterSpecifierID:@"radiusID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"edgeSpacingID2"]] afterSpecifierID:@"edgeSpacingID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"darkAlphaID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID"]] afterSpecifierID:@"edgeSpacingID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"darkAlphaID2"]] afterSpecifierID:@"darkAlphaID" animated:YES];
+            }
+            if(![self containsSpecifier:self.savedSpecifiers[@"lightAlphaID"]]) {
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID"]] afterSpecifierID:@"darkAlphaID2" animated:YES];
+                [self insertContiguousSpecifiers:@[self.savedSpecifiers[@"lightAlphaID2"]] afterSpecifierID:@"lightAlphaID" animated:YES];
             }
         }
     }

@@ -18,9 +18,49 @@ typedef struct SBIconCoordinate {
 @property (nonatomic, retain) UIControl *cameraButton;
 @end
 
+// Home Indicator 深浅色透明度（MaterialKit 私有样式对象）
+@interface MTLumaDodgePillStyleSettings : NSObject
+- (double)colorAddOpacity;
+- (double)lumaMapPlusColorOpacity;
+- (void)setColorAddOpacity:(double)arg1;
+- (void)setLumaMapPlusColorOpacity:(double)arg1;
+@end
+
+@interface MTLumaDodgePillSettings : NSObject
++ (instancetype)sharedInstance;
+- (MTLumaDodgePillStyleSettings *)whiteSettings;
+- (MTLumaDodgePillStyleSettings *)blackSettings;
+- (MTLumaDodgePillStyleSettings *)graySettings;
+- (double)edgeSpacing;
+- (void)setEdgeSpacing:(double)arg1;
+@end
+
+// 仅当数值真正变化时才写入，避免 PTSettings 的 KVO 触发 _updateStyle 递归
+static void HFSetStyleOpacity(MTLumaDodgePillStyleSettings *s, double add, double amount) {
+    if (!s) return;
+    if (fabs([s colorAddOpacity] - add) > 0.001) [s setColorAddOpacity:add];
+    if (fabs([s lumaMapPlusColorOpacity] - amount) > 0.001) [s setLumaMapPlusColorOpacity:amount];
+}
+
+// 把自定义的距离与深浅透明度应用到 Pill 样式对象
+static void HFApplyHomeBarStyle(void) {
+    MTLumaDodgePillSettings *settings = [MTLumaDodgePillSettings sharedInstance];
+    if (!settings) return;
+    if (HomeBarEdgeSpacing > 0 && fabs([settings edgeSpacing] - (double)HomeBarEdgeSpacing) > 0.01)
+        [settings setEdgeSpacing:(double)HomeBarEdgeSpacing];
+    // 深色背景=白条(whiteSettings)，浅色背景=黑条(blackSettings)/灰条(graySettings)
+    HFSetStyleOpacity([settings whiteSettings], HomeBarDarkAlpha, HomeBarDarkAlpha);
+    HFSetStyleOpacity([settings blackSettings], 0.0, HomeBarLightAlpha);
+    HFSetStyleOpacity([settings graySettings], 0.5, HomeBarLightAlpha);
+}
+
 NSInteger screenRound, appDockRound, appSwitcherRound;
 NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
+
+// 小白条距底部距离(pt) 与深浅色透明度(0.0~1.0)
+NSInteger HomeBarEdgeSpacing;
+double HomeBarDarkAlpha, HomeBarLightAlpha;
 
 //iPad features
 BOOL isiPadDock, isInAppDock, isRecentApp;
@@ -588,6 +628,20 @@ int applicationDidFinishLaunching;
     arg1 = HomeBarHeight;
     %orig;
 }
+
+// 距底部距离
+-(void)setEdgeSpacing:(double)arg1 {
+    if (HomeBarEdgeSpacing > 0) arg1 = (double)HomeBarEdgeSpacing;
+    %orig;
+}
+%end
+
+// 每次样式刷新时重新应用深浅透明度，改设置后无需重启用户空间即可生效
+%hook MTLumaDodgePillView
+-(void)_updateStyle {
+    %orig;
+    HFApplyHomeBarStyle();
+}
 %end
 %end
 
@@ -1124,6 +1178,10 @@ static void updatePrefs() {
             HomeBarWidth = intValueForKey(@"homeBarWidth", prefs);
             HomeBarHeight = intValueForKey(@"homeBarHeight", prefs);
             HomeBarRadius = intValueForKey(@"homeBarRadius", prefs);
+            // 小白条距底部距离(pt) 与深浅透明度(0~1)，默认等价系统原生
+            HomeBarEdgeSpacing = (NSInteger)doubleValueForKeyOrDefault(@"homeBarEdgeSpacing", prefs, 8);
+            HomeBarDarkAlpha = doubleValueForKeyOrDefault(@"homeBarDarkAlpha", prefs, 1.0);
+            HomeBarLightAlpha = doubleValueForKeyOrDefault(@"homeBarLightAlpha", prefs, 1.0);
             //iPad features:
             isiPadDock = boolValueForKey(@"ipadDock", prefs);
             isiPadMultitask = boolValueForKey(@"iPadMultitask", prefs);
@@ -1163,6 +1221,8 @@ static void updatePrefs() {
             isPadLock = boolValueForKey(@"padLock", prefs);
         }
     }
+    // 偏好变更后立即应用小白条距离/深浅透明度
+    if (enabled && isHomeBarCustom) HFApplyHomeBarStyle();
 }
 
 // Tweak handle

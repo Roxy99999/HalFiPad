@@ -61,6 +61,12 @@
 	<integer>5</integer>
 	<key>homeBarRadius</key>
 	<integer>3</integer>
+	<key>homeBarEdgeSpacing</key>
+	<integer>8</integer>
+	<key>homeBarDarkAlpha</key>
+	<real>1</real>
+	<key>homeBarLightAlpha</key>
+	<real>1</real>
 
 	<key>lsShortcuts</key>
 	<true/>

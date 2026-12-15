@@ -152,6 +152,96 @@
 			<key>id</key>
 			<string>radiusID2</string>
 		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>◦ 距底部距离：</string>
+			<key>id</key>
+			<string>edgeSpacingID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>8</real>
+			<key>key</key>
+			<string>homeBarEdgeSpacing</string>
+			<key>max</key>
+			<real>40</real>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>edgeSpacingID2</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>◦ 深色背景透明度（白条）：</string>
+			<key>id</key>
+			<string>darkAlphaID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>1</real>
+			<key>key</key>
+			<string>homeBarDarkAlpha</string>
+			<key>max</key>
+			<real>1</real>
+			<key>min</key>
+			<real>0</real>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>darkAlphaID2</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>◦ 浅色背景透明度（黑条）：</string>
+			<key>id</key>
+			<string>lightAlphaID</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>1</real>
+			<key>key</key>
+			<string>homeBarLightAlpha</string>
+			<key>max</key>
+			<real>1</real>
+			<key>min</key>
+			<real>0</real>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+			<key>id</key>
+			<string>lightAlphaID2</string>
+		</dict>
 	</array>
 	<key>title</key>
 	<string>底部横条</string>
