@@ -162,13 +162,16 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //    而按钮 alpha = 同系数 * sensorStatusViewAlpha。因此只要把 statusBarAlpha 设成同一个门槛公式，
 //    状态栏整体透明度就与按钮天然完全同步（不需要 hook _updateAlpha / setOverlayStatusBarHidden / 属性 getter）。
 //
-// 本版做法（3.9.19）—— 用户要求回到 3.9.7 那套稳定机制，只做两处最小改动：
+// 本版做法（3.9.20）—— 用户要求回到 3.9.7 那套稳定机制，再做最小改动：
 //  基线 = 3.9.7：跟随原生 header.contentTransform 轨迹（跟手、从屏幕外滑入）、常驻显示、关 leading 副本。
 //  1) 去掉所有缩放/缓动/回弹：不再有 0.94 收缩回弹，位置完全照抄原生 contentTransform 轨迹。
-//  2) 起点抬高：在该轨迹上叠加一个垂直偏移 ty = -lift*(1-p)，竖屏 lift=200pt(p=0 抬到屏幕外上方，
+//  2) 起点抬高：在该轨迹上叠加一个垂直偏移 ty = -lift*(1-p)，竖屏 lift=120pt(p=0 抬到屏幕外上方，
 //     p→1 线性归零精确衔接原生展开位置)；横屏 lift=0 不动。纯线性依赖实时 p，缓拖也 1:1 跟手。
-//  3) 其余同 3.9.7：内部固定展开态、屏蔽原生变形过程动画、statusBarAlpha 恒 1、关 leading 副本、
-//     关闭动画修复(dismissAnimated 只认用户开关)。不新增任何 hook、不自己算绝对路径。
+//  3) 3.9.20 修闪烁：抬升不再在 animBlock 里写 transform（3.9.19 与原生 _updateContentTransform
+//     每帧互相覆盖 → 文字上下跳/闪现），改由 hook 原生同一个写入点 _updateContentTransform，
+//     %orig 之后在同一帧叠加偏移 —— 全局唯一写入点，不再对抗。
+//  4) 其余同 3.9.7：内部固定展开态、屏蔽原生变形过程动画、statusBarAlpha 恒 1、关 leading 副本、
+//     关闭动画修复(dismissAnimated 只认用户开关)。不自己算绝对路径。
 // 诊断：写入偏好域 hfCCDiag，设置页「CC 动画诊断（临时）」一行可见（隐根无日志）。
 //  格式 P(1=StatusBar provider) p进度*100 i交互 f起点抬升pt a原生statusBarAlpha*100 b拿到bar
 //       u叠加动画执行次数 s statusBarMode g gesturesMode e 错误计数
@@ -233,12 +236,25 @@ static BOOL HFCCAnimEnabled(void) {
     return enabled && isCCStatusbar;
 }
 
-// 3.9.19：竖屏下拉时把状态栏起点抬高到屏幕外上方这么多(pt)，随进度线性归零。
+// 3.9.20：竖屏下拉时把状态栏起点抬高到屏幕外上方这么多(pt)，随进度线性归零。
 // 横屏返回 0 —— 横屏沿用原生轨迹，不动（用户要求）。
+// 3.9.20：200 被用户反馈「起点太高、动画太快」，降到 120。
 static double HFCCStartLift(void) {
     UIInterfaceOrientation o = [[UIApplication sharedApplication] statusBarOrientation];
     if (UIInterfaceOrientationIsLandscape(o)) return 0.0;
-    return 200.0;
+    return 120.0;
+}
+
+// 3.9.20：保存系统最新过渡状态，供 _updateContentTransform 读实时进度（跟手）。
+static id gHFCCTransState = nil;
+static double HFCCLiveProgress(void) {
+    id live = gHFCCTransState;
+    // 没拿到过过渡状态时返回 1（不抬升），避免在某些时机(横竖屏切换/布局)把状态栏永久顶高
+    if (!live || ![live respondsToSelector:@selector(presentationProgress)]) return 1.0;
+    double p = ((double (*)(id, SEL))objc_msgSend)(live, @selector(presentationProgress));
+    if (p < 0) p = 0;
+    if (p > 1) p = 1;
+    return p;
 }
 
 // 从 provider 的 viewProvider 拿到 CC 头部口袋视图（内含控制中心自己的状态栏）
@@ -303,18 +319,12 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
         // 2) 常驻显示：整体 alpha 恒为 1（不再用按钮门槛把 alpha 压到 0，避免拉动中途时间/电池/图标消失）
         ((void (*)(id, SEL, double))objc_msgSend)(header, @selector(setStatusBarAlpha:), 1.0);
 
-        // 3) 不加任何缩放/缓动：完全沿用 3.9.7 的原生 contentTransform 轨迹（跟手、从屏幕外滑入），
-        //    只把起点线性抬高：p=0 抬 lift(屏幕外上方)，p→1 归零精确衔接原生展开位置。
-        //    纯线性依赖 p，缓拖也 1:1 跟随，不顿不晃。
-        CGAffineTransform base = ((CGAffineTransform (*)(id, SEL))objc_msgSend)(header, @selector(contentTransform));
-        double q = p; if (q < 0) q = 0; if (q > 1) q = 1;
-        CGFloat ty = -HFCCStartLift() * (1.0 - q);
-        bar.transform = CGAffineTransformTranslate(base, 0, ty);
+        // 3) 3.9.20：transform 不在这里写（曾与原生 _updateContentTransform 每帧互相覆盖 → 闪烁）。
+        //    起点抬升改由原生同一个写入点 _updateContentTransform hook 统一叠加（见下方 hook）。
 
         gHFDiagProv = 1;
         gHFDiagP = (int)(p * 100.0);
         gHFDiagInter = inter ? 1 : 0;
-        gHFDiagF = (int)(-ty);
         gHFDiagBar = 1;
         gHFDiagUpd++;
         gHFDiagA = (int)(((double (*)(id, SEL))objc_msgSend)(header, @selector(statusBarAlpha)) * 100.0);
@@ -368,9 +378,38 @@ static void HFCCAddStatusBarAnim(id provider, id batch, id st) {
 - (id)animationBatchForTransitionState:(id)arg1 previousTransitionState:(id)arg2 {
     id batch = %orig;
     if (HFCCAnimEnabled()) {
+        // 3.9.20：保存最新过渡状态，_updateContentTransform 里读它的实时进度（跟手）
+        gHFCCTransState = arg1;
         HFCCAddStatusBarAnim(self, batch, arg1);
     }
     return batch;
+}
+%end
+
+// 3.9.20：起点抬升的唯一写入点。
+// 原生 _updateContentTransform 每帧把 header.contentTransform 应用到 statusBar.transform；
+// 我们在同一次调用里（%orig 之后、同一线程同一帧）把它整体再平移 -lift*(1-p)。
+// 不再由 animBlock 另起一处抢着写 —— 3.9.19 两处互相覆盖就是文字上下跳/闪烁的根因。
+%hook CCUIHeaderPocketView
+- (void)_updateContentTransform {
+    %orig;
+    if (!HFCCAnimEnabled()) return;
+    double lift = HFCCStartLift();
+    if (lift <= 0.0) return;
+    CCUIStatusBar *bar = [self statusBar];
+    if (![bar isKindOfClass:[UIView class]]) return;
+    double p = HFCCLiveProgress();
+    CGFloat ty = (CGFloat)(-lift * (1.0 - p));
+    CGAffineTransform target = CGAffineTransformTranslate(self.contentTransform, 0, ty);
+    gHFDiagF = (int)(-ty);
+    if (!CGAffineTransformEqualToTransform(bar.transform, target)) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        [bar.layer removeAnimationForKey:@"transform"];
+        bar.transform = target;
+        [CATransaction commit];
+    }
+    HFCCDiagFlush(NO);
 }
 %end
 

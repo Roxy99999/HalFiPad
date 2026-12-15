@@ -1,7 +1,7 @@
 Package: com.hius.halfipad
 Name: HalFiPad (iOS 15 适配版)
 Depends: mobilesubstrate, preferenceloader
-Version: 3.9.19
+Version: 3.9.20
 Architecture: iphoneos-arm64
 Maintainer: Roxy99999
 Author: Roxy99999
