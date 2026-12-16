@@ -19,6 +19,10 @@ BOOL isPIP;
 -(UIEdgeInsets)safeAreaInsets {
     UIEdgeInsets orig = %orig;
     if (enabled) {
+        // 3.9.37：键盘相关窗口（UITextEffectsWindow / 第三方键盘扩展窗口）不套用底部留白，
+        // 避免 iOS 15.8.x 上键盘把 safeAreaInsets.bottom 算进自身高度被顶起。
+        NSString *cls = NSStringFromClass([self class]);
+        if ([cls containsString:@"Keyboard"] || [cls containsString:@"TextEffects"]) return orig;
         if (@available(iOS 14.0, *)) {
             CGFloat const screenHeight = UIScreen.mainScreen.bounds.size.height;
             if (screenHeight >= 568 && screenHeight <= 736) {
@@ -284,11 +288,14 @@ static void updatePrefs() {
             if (isDarkKeyboard)
                 %init(DarkKeyBoard);
 
-            // 3.9.36：精简手势(4) 不装底部抬高，键盘交还系统原生（hook 内另有透传兜底）
-            if (isHigherKeyboard && gesturesMode != 4)
-                %init(HigherKeyboard);
-            else
-                %init(DefaultKeyboard);
+            // 3.9.37：精简手势(4) 完全不装任何键盘 padding hook，键盘 100% 交还系统原生
+            // （修复 iOS 15.8.8 精简手势下键盘被抬高；其他模式按「底部抬高」开关决定）
+            if (gesturesMode != 4) {
+                if (isHigherKeyboard)
+                    %init(HigherKeyboard);
+                else
+                    %init(DefaultKeyboard);
+            }
         }
     }
 }

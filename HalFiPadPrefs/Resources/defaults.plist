@@ -109,7 +109,7 @@
 	<key>noSwipeKeyboard</key>
 	<false/>
 	<key>highKeyboard</key>
-	<true/>
+	<false/>
 	<key>bottomHeightKB</key>
 	<integer>48</integer>
 	<key>boundKeyboard</key>

@@ -77,6 +77,35 @@ static NSString *HFBundleResource(NSString *relative) {
     return [bases[0] stringByAppendingPathComponent:relative];
 }
 
+// 3.9.37：读取用户偏好（iOS 15.8.x / palera1n rootless 等环境下，app 进程直接按路径读
+// /var/mobile/Library/Preferences 可能被沙盒拒绝 → 退回 cfprefsd 的 CFPreferences / NSUserDefaults）。
+// 若只拿到 defaults.plist，app 侧会误以为 gesturesMode=1、highKeyboard=true，从而错误安装
+// 「底部抬高」键盘 hook（键盘底部多出 48pt 留白、原生/第三方键盘都被抬高）。
+static NSDictionary *HFReadUserPrefs(void) {
+    NSDictionary *file = [NSDictionary dictionaryWithContentsOfFile:HFPREFS_PATH];
+    if (file.count > 0 && file[@"gesturesMode"]) return file;
+    NSDictionary *best = file;
+    CFStringRef domain = CFSTR("com.hius.HalFiPadPrefs");
+    CFDictionaryRef cf = CFPreferencesCopyMultiple(NULL, domain, kCFPreferencesCurrentUser, kCFPreferencesAnyHost);
+    if (cf) {
+        NSDictionary *d = (__bridge_transfer NSDictionary *)cf;
+        if (d.count > 0 && (!best || d.count >= best.count)) best = d;
+    }
+    if (!best || !best[@"gesturesMode"]) {
+        CFDictionaryRef cf2 = CFPreferencesCopyMultiple(NULL, domain, kCFPreferencesAnyUser, kCFPreferencesAnyHost);
+        if (cf2) {
+            NSDictionary *d = (__bridge_transfer NSDictionary *)cf2;
+            if (d.count > 0 && (!best || d.count >= best.count)) best = d;
+        }
+    }
+    if (!best || !best[@"gesturesMode"]) {
+        NSUserDefaults *ud = [[NSUserDefaults alloc] initWithSuiteName:@"com.hius.HalFiPadPrefs"];
+        NSDictionary *d = [ud persistentDomainForName:@"com.hius.HalFiPadPrefs"];
+        if (d.count > 0 && (!best || d.count >= best.count)) best = d;
+    }
+    return best;
+}
+
 // 3.9.32：读取偏好 = defaults.plist 打底 + 用户偏好覆盖（用户值优先，缺失键回落到默认值）。
 // 修复：全新安装时若偏好文件已存在但只含被改过的少数键（例如设置页控件先写入了单个键），
 // 旧逻辑不会再拷 defaults，Enabled / gesturesMode / statusBarMode 等默认项全部丢失 → 所有设置都不生效。
@@ -88,7 +117,7 @@ static NSDictionary *HFLoadMergedPrefs(void) {
         [fm copyItemAtPath:pathDefault toPath:path error:nil];
     }
     NSDictionary *defs = [NSDictionary dictionaryWithContentsOfFile:pathDefault];
-    NSDictionary *user = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSDictionary *user = HFReadUserPrefs();
     NSMutableDictionary *merged = nil;
     if (defs && user) {
         merged = [defs mutableCopy];
