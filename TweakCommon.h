@@ -89,12 +89,28 @@ static NSDictionary *HFLoadMergedPrefs(void) {
     }
     NSDictionary *defs = [NSDictionary dictionaryWithContentsOfFile:pathDefault];
     NSDictionary *user = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSMutableDictionary *merged = nil;
     if (defs && user) {
-        NSMutableDictionary *merged = [defs mutableCopy];
+        merged = [defs mutableCopy];
         [merged addEntriesFromDictionary:user];
-        return merged;
+    } else if (user || defs) {
+        merged = [(user ?: defs) mutableCopy];
     }
-    return user ?: defs;
+    if (!merged) return nil;
+
+    // 3.9.34：旧 defaults.plist 把「无背景」(noDockBackground) 误设为 true（设置界面默认是 false）。
+    // 3.9.32 起偏好合并生效后，新装/新设备会继承 true → Dock 背景板被隐藏，表现为「Dock 透明」。
+    // 这里做一次性迁移：把 noDockBackground 关掉并写回用户偏好；之后用户仍可在设置里自行重新打开。
+    if (![merged[@"hfDockBGFixed"] boolValue]) {
+        merged[@"hfDockBGFixed"] = @YES;
+        merged[@"noDockBackground"] = @NO;
+        // 迁移结果写回文件：已有关掉/开启选择同样落盘标记，保证用户之后在设置里重新打开「无背景」不会被再次覆盖
+        NSMutableDictionary *w = user ? [user mutableCopy] : [NSMutableDictionary dictionary];
+        w[@"noDockBackground"] = @NO;
+        w[@"hfDockBGFixed"] = @YES;
+        [w writeToFile:path atomically:YES];
+    }
+    return merged;
 }
 
 //Enable Tweak

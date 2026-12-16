@@ -120,7 +120,7 @@
 	<key>moreIconDock</key>
 	<false/>
 	<key>noDockBackground</key>
-	<true/>
+	<false/>
 	<key>noIconsFly</key>
 	<false/>
 	<key>fastOpenApp</key>
