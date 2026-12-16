@@ -528,8 +528,11 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 %end
 
 // 锁屏：CSTeachableMomentsContainerViewController 负责创建并挂载 CSHomeAffordanceViewController。
-// 包住 init / loadView / viewDidLoad / aggregateAppearance，让其内部的
+// 包住 init / loadView / aggregateAppearance，让其内部的
 // SBFEffectiveHomeButtonType() 看到 2（派发横条样式也在窗口内完成）。
+// 注意：iOS 15.5 上该类并未实现 viewDidLoad（仅 UIViewController 继承实现），
+// 之前 hook viewDidLoad 会让 Logos 的 %orig 指向非本类方法，容器被创建并加载时
+// 直接崩溃进安全模式 —— 这里绝不 hook 该类不存在的方法。
 %hook CSTeachableMomentsContainerViewController
 - (id)init {
     BOOL force = isHomeBarLS;
@@ -540,13 +543,6 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 }
 
 - (void)loadView {
-    BOOL force = isHomeBarLS;
-    if (force) hfForceHomeButtonTypeCount++;
-    %orig;
-    if (force) hfForceHomeButtonTypeCount--;
-}
-
-- (void)viewDidLoad {
     BOOL force = isHomeBarLS;
     if (force) hfForceHomeButtonTypeCount++;
     %orig;
