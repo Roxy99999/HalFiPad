@@ -32,7 +32,7 @@ Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
 
 $deb = Get-ChildItem -Path $extractDir -Recurse -Filter "*.deb" | Select-Object -First 1
 if (-not $deb) { Write-Error "zip 内未找到 deb"; exit 1 }
-$finalPath = Join-Path $OutDir "HalFiPad_3.9.32_rootless.deb"
+$finalPath = Join-Path $OutDir "HalFiPad_3.9.33_rootless.deb"
 Copy-Item -Path $deb.FullName -Destination $finalPath -Force
 Write-Output "DEB: $finalPath ($((Get-Item $finalPath).Length) bytes)"
 

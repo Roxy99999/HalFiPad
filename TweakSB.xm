@@ -1522,19 +1522,6 @@ static CGFloat offset = 0;
 
 %end
 
-// 3.9.32 临时诊断：把加载状态写进偏好文件 hfDiag 键（Root 页「运行状态（临时诊断）」一行可见，无 syslog 环境排查用）
-static void HFWriteDiag(NSString *stage) {
-    @autoreleasepool {
-        NSDictionary *cur = [NSDictionary dictionaryWithContentsOfFile:HFPREFS_PATH];
-        NSMutableDictionary *d = cur ? [cur mutableCopy] : [NSMutableDictionary dictionary];
-        NSString *defFound = [[NSFileManager defaultManager] fileExistsAtPath:HFBundleResource(@"defaults.plist")] ? @"Y" : @"N";
-        d[@"hfDiag"] = [NSString stringWithFormat:@"v3.9.32 %@ on=%d g=%ld sb=%ld scr=%ld root=%@ def=%@",
-                        stage, enabled ? 1 : 0, (long)gesturesMode, (long)statusBarMode, (long)screenMode,
-                        HFJailbreakRoot() ?: @"-", defFound];
-        [d writeToFile:HFPREFS_PATH atomically:YES];
-    }
-}
-
 static void updatePrefs() {
     @autoreleasepool {
         NSDictionary const *prefs = HFLoadMergedPrefs();
@@ -1605,7 +1592,6 @@ static void updatePrefs() {
             isReduceRows = boolValueForKey(@"reduceRows", prefs);
             isPadLock = boolValueForKey(@"padLock", prefs);
         }
-        HFWriteDiag(@"read");
     }
 }
 
@@ -1731,6 +1717,5 @@ static void updatePrefs() {
                 [[NSNotificationCenter defaultCenter] addObserverForName:UIKeyboardWillHideNotification object:nil queue:nil usingBlock:^(NSNotification *n) {isNoGesturesKeyboard = false;} ];
             }
         }
-        HFWriteDiag(enabled ? @"hooks" : @"off");
     }
 }

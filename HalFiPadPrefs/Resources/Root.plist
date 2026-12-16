@@ -5,16 +5,6 @@
 	<key>items</key>
 	<array>
 		<dict>
-			<key>cell</key>
-			<string>PSTitleValueCell</string>
-			<key>label</key>
-			<string>◦ 运行状态（临时诊断）</string>
-			<key>key</key>
-			<string>hfDiag</string>
-			<key>defaults</key>
-			<string>com.hius.HalFiPadPrefs</string>
-		</dict>
-		<dict>
 			<key>cellClass</key>
 			<string>HalFiPadTwitterCell</string>
 			<key>label</key>
