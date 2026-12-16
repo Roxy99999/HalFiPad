@@ -48,6 +48,8 @@ NSInteger homeIconBottomDistance;
 // 3.9.30：底部调节总开关（桌面图标底部距离 / Dock 圆角 / 背景宽高缩小 / Dock 底部距离 / 翻页点底部距离）。
 // 关闭后以上各项全部失效并回到未启用状态；后台卡片圆角、屏幕显示圆角不受此开关影响。
 BOOL insetMasterEnabled;
+// 3.9.35：隐藏 Dock 栏顶部细线（SBDockView 的 _highlightView / SBHighlightView），独立开关，不受总开关影响
+BOOL hideDockTopLine;
 NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
 
@@ -962,12 +964,27 @@ int applicationDidFinishLaunching;
 @end
 
 
+// Dock 顶部细线：由 SBDockView 的 _highlightView(SBHighlightView) 在 Dock 顶部绘制，
+// 15.x 的 getDockViewMetrics: 为它单独算出一条位于最上方的窄矩形。用关联对象标记「是我们隐藏的」，
+// 关闭开关时只恢复被我们隐藏的那一个，不干扰系统自身的显隐。
+static char kHFDockHLKey;
+
 // 3.9.26 —— 前作者的「修复 dock 背景延伸」= 把背景板裁成方形(clipsToBounds + 直角)。
 // 现在由圆角/宽/高三项统一门控：全 0 → 修复生效(dock 方形/现状)；任一项非 0 → 修复失效，
 // 改按设置应用圆角与宽高缩小；三项全回 0 → 修复自动恢复。
 %hook SBDockView
 -(void)layoutSubviews {
     %orig;
+    UIView *hl = MSHookIvar<UIView *>(self, "_highlightView");
+    if (hl) {
+        if (enabled && hideDockTopLine) {
+            hl.hidden = YES;
+            objc_setAssociatedObject(hl, &kHFDockHLKey, @1, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        } else if (objc_getAssociatedObject(hl, &kHFDockHLKey)) {
+            hl.hidden = NO;
+            objc_setAssociatedObject(hl, &kHFDockHLKey, nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        }
+    }
     if (!enabled) return;
     UIView *bgView = MSHookIvar<UIView *>(self, "_backgroundView");
     if (!bgView) return;
@@ -1535,6 +1552,8 @@ static void updatePrefs() {
             appDockRound = intValueForKey(@"roundAppDock", prefs);
             // 底部调节总开关：键缺失（老用户升级）时默认开启，避免已有调节值突然全部失效
             insetMasterEnabled = boolValueForKeyOrDefault(@"insetMasterEnabled", prefs, true);
+            // 隐藏 Dock 栏顶部细线（独立开关）
+            hideDockTopLine = boolValueForKey(@"hideDockTopLine", prefs);
             // Dock 背景板宽/高缩小档位：0=关闭(让修复生效)，每档 1pt，最多 50 档
             dockWidthReduce = intValueForKey(@"dockWidthReduce", prefs);
             dockHeightReduce = intValueForKey(@"dockHeightReduce", prefs);
