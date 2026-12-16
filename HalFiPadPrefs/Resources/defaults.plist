@@ -81,6 +81,8 @@
 	<key>noReachability</key>
 	<true/>
 
+	<key>insetMasterEnabled</key>
+	<true/>
 	<key>bottomInset</key>
 	<integer>0</integer>
 	<key>screenRound</key>
@@ -94,6 +96,8 @@
 	<key>dockBottomDistance</key>
 	<integer>0</integer>
 	<key>pageDotsBottomDistance</key>
+	<integer>0</integer>
+	<key>homeIconBottomDistance</key>
 	<integer>0</integer>
 	<key>appSwitcherRound</key>
 	<integer>0</integer>

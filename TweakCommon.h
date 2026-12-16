@@ -19,6 +19,12 @@ static double doubleValueForKeyOrDefault(NSString *key, NSDictionary const *pref
     return v ? [v doubleValue] : def;
 }
 
+// 布尔偏好读取，键缺失时返回默认值（如总开关默认开启，老用户 prefs 里还没有该键）
+static bool boolValueForKeyOrDefault(NSString *key, NSDictionary const *prefs, bool def) {
+    id v = [prefs objectForKey:key];
+    return v ? [v boolValue] : def;
+}
+
 // 用户偏好文件：/User 是 /var/mobile 的软链，rootless / 隐根下均有效
 #define HFPREFS_PATH @"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"
 

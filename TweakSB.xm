@@ -43,6 +43,11 @@ NSInteger screenRound, appDockRound, appSwitcherRound;
 NSInteger dockWidthReduce, dockHeightReduce;
 // 3.9.29：Dock 栏屏幕底部距离 / 翻页点距离底部，单位 pt（0=原生；每档上移 1pt，最多 50 档）
 NSInteger dockBottomDistance, pageDotsBottomDistance;
+// 3.9.30：桌面图标（除 Dock 外的 6 行图标）整体距离底部，单位 pt（0=原生；每档上移 1pt，最多 50 档）
+NSInteger homeIconBottomDistance;
+// 3.9.30：底部调节总开关（桌面图标底部距离 / Dock 圆角 / 背景宽高缩小 / Dock 底部距离 / 翻页点底部距离）。
+// 关闭后以上各项全部失效并回到未启用状态；后台卡片圆角、屏幕显示圆角不受此开关影响。
+BOOL insetMasterEnabled;
 NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
 
@@ -241,7 +246,9 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 
 // Dock 三项门控：圆角/宽/高 全 0 → 前作者的「修复 dock 背景延伸」代码生效（dock 方形/常规）；
 // 任一项非 0 → 该修复代码失效，改由自定义圆角 + 宽高缩小接管；三项全回 0 → 修复自动恢复。
+// 3.9.30：总开关关闭时一律按「未启用」处理，即固定走修复生效的方形分支，不应用任何自定义值。
 static BOOL HFDockCustomActive(void) {
+    if (!insetMasterEnabled) return NO;
     return !(appDockRound == 0 && dockWidthReduce == 0 && dockHeightReduce == 0);
 }
 
@@ -987,7 +994,7 @@ int applicationDidFinishLaunching;
 %hook SBRootFolderView
 - (void)layoutDockViewWithMetrics:(void *)arg1 {
     %orig;
-    if (!enabled || dockBottomDistance <= 0) return;
+    if (!enabled || !insetMasterEnabled || dockBottomDistance <= 0) return;
     UIView *dock = MSHookIvar<UIView *>(self, "_dockView");
     if (!dock) return;
     CGRect f = dock.frame;
@@ -996,12 +1003,32 @@ int applicationDidFinishLaunching;
 }
 - (void)layoutPageControlWithMetrics:(void *)arg1 {
     %orig;
-    if (!enabled || pageDotsBottomDistance <= 0) return;
+    if (!enabled || !insetMasterEnabled || pageDotsBottomDistance <= 0) return;
     UIView *pc = MSHookIvar<UIView *>(self, "_pageControl");
     if (!pc) return;
     CGRect f = pc.frame;
     f.origin.y -= (CGFloat)pageDotsBottomDistance;
     pc.frame = f;
+}
+%end
+
+// 3.9.30：桌面图标底部距离（除 Dock 外的 6 行图标整体上移，0~50 档，每档 1pt）
+// SBFolderView 的 _updateIconListFrames 负责按原生布局结果重设每个分页列表 _iconListViews 的 frame；
+// 在其 %orig 之后逐个上移，系统每次重算都从原生 frame 出发再叠加，幂等不累积。
+// 仅对主屏 SBRootFolderView 生效，打开的文件夹（普通 SBFolderView）不受影响。
+%hook SBFolderView
+- (void)_updateIconListFrames {
+    %orig;
+    if (!enabled || !insetMasterEnabled || homeIconBottomDistance <= 0) return;
+    if (![self isKindOfClass:NSClassFromString(@"SBRootFolderView")]) return;
+    NSArray *lists = MSHookIvar<NSArray *>(self, "_iconListViews");
+    if (![lists isKindOfClass:[NSArray class]]) return;
+    for (UIView *lv in lists) {
+        if (![lv isKindOfClass:[UIView class]]) continue;
+        CGRect f = lv.frame;
+        f.origin.y -= (CGFloat)homeIconBottomDistance;
+        lv.frame = f;
+    }
 }
 %end
 
@@ -1504,12 +1531,16 @@ static void updatePrefs() {
             screenMode = intValueForKey(@"screenMode", prefs);
             screenRound = intValueForKey(@"screenRound", prefs);
             appDockRound = intValueForKey(@"roundAppDock", prefs);
+            // 底部调节总开关：键缺失（老用户升级）时默认开启，避免已有调节值突然全部失效
+            insetMasterEnabled = boolValueForKeyOrDefault(@"insetMasterEnabled", prefs, true);
             // Dock 背景板宽/高缩小档位：0=关闭(让修复生效)，每档 1pt，最多 50 档
             dockWidthReduce = intValueForKey(@"dockWidthReduce", prefs);
             dockHeightReduce = intValueForKey(@"dockHeightReduce", prefs);
             // Dock 栏屏幕底部距离 / 翻页点距离底部（pt，0=原生）
             dockBottomDistance = intValueForKey(@"dockBottomDistance", prefs);
             pageDotsBottomDistance = intValueForKey(@"pageDotsBottomDistance", prefs);
+            // 桌面图标底部距离（pt，0=原生）
+            homeIconBottomDistance = intValueForKey(@"homeIconBottomDistance", prefs);
             appSwitcherRound = intValueForKey(@"appSwitcherRound", prefs);
             HomeBarWidth = intValueForKey(@"homeBarWidth", prefs);
             HomeBarHeight = intValueForKey(@"homeBarHeight", prefs);

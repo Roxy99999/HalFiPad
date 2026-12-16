@@ -6,6 +6,28 @@
 	<array>
 		<dict>
 			<key>label</key>
+			<string>✯ 底部调节总开关</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>关闭后以下各项全部失效并恢复未启用状态：桌面图标底部距离、Dock 圆角、Dock 背景宽度缩小、Dock 背景长度缩小、Dock 栏屏幕底部的距离、翻页点距离底部的距离。后台卡片圆角、屏幕显示圆角、应用内底部留白不受影响。</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
+			<string>◦ 启用桌面与 Dock 调节</string>
+			<key>key</key>
+			<string>insetMasterEnabled</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
 			<string>◦ Dock 圆角</string>
 			<key>cell</key>
 			<string>PSGroupCell</string>
@@ -83,6 +105,34 @@
 			<string>com.hius.HalFiPadPrefs</string>
 			<key>key</key>
 			<string>dockHeightReduce</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ 桌面图标底部距离</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>0：原生位置；每 +1.0 上移 1pt，最多 50 档。除 Dock 外的全部桌面图标行整体上移（竖屏 6 行联动），不影响 Dock 与翻页点。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<integer>50</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>homeIconBottomDistance</string>
 			<key>PostNotification</key>
 			<string>com.hius.HalFiPadPrefs.settingschanged</string>
 		</dict>
