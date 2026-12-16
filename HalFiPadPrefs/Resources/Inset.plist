@@ -144,7 +144,7 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>footerText</key>
-			<string>0.0：关闭；非 0：同时应用到打开应用动画的尾帧圆角，避免两者不一致。</string>
+			<string>0.0：关闭。与下方「后台卡片圆角」分开独立调节。</string>
 		</dict>
 		<dict>
 			<key>cell</key>

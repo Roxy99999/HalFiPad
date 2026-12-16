@@ -926,17 +926,13 @@ int applicationDidFinishLaunching;
 %end
 
 // Round Dock/AppSwitcher
-// 3.9.27：UITraitCollection.displayCornerRadius 同时决定「后台卡片圆角」和「打开应用动画
-//  尾帧圆角」。之前它只跟 appSwitcherRound，与「屏幕显示圆角」screenRound 各管各的 →
-//  调了屏幕圆角、尾帧还是直角，看起来不一致。现在让尾帧圆角跟随屏幕显示圆角联动：
-//    screenRound > 0  → 尾帧/卡片圆角 = screenRound（调屏幕圆角时两者一起变）
-//    screenRound == 0 → 退回 appSwitcherRound 独立控制（不破坏原后台卡片圆角功能）
+// 3.9.28：屏幕显示圆角(screenRound) 与 后台卡片/尾帧圆角(appSwitcherRound) 分开独立调节，
+//  两者互不联动。UITraitCollection.displayCornerRadius 同时决定「后台卡片圆角」和
+//  「打开应用动画尾帧圆角」，只跟 appSwitcherRound；屏幕四角仍由 _UIRootWindow 的
+//  screenRound 控制，各调各的。
 %hook UITraitCollection
 -(CGFloat)displayCornerRadius {
-    if (enabled) {
-        if (screenRound > 0) return (CGFloat)screenRound;
-        return (CGFloat)appSwitcherRound;
-    }
+    if (enabled) return appSwitcherRound;
     return %orig;
 }
 %end
