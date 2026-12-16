@@ -3,6 +3,7 @@
 #include <sys/sysctl.h>
 
 NSInteger bottomInset;
+NSInteger gesturesMode;
 NSInteger KeyboardHeight = 46, KeyboardBound = -18;
 
 //Keyboard options
@@ -108,6 +109,9 @@ BOOL isPIP;
 %hook UIKeyboardImpl
 +(UIEdgeInsets)deviceSpecificPaddingForInterfaceOrientation:(long long)arg1 inputMode:(id)arg2 {
     UIEdgeInsets const orig = %orig;
+    // 3.9.36：精简手势(4) 下系统仍按实体 Home 键设备走原生键盘布局，不改写 padding。
+    // iOS 15.8.x 上原样返回 0 边距会与新键盘布局冲突，把键盘整体顶高（相当于误开「底部抬高」）。
+    if (gesturesMode == 4) return orig;
     if(!isNonLatinKeyboard) return UIEdgeInsetsMake(orig.top, 0, 0, 0);
     return UIEdgeInsetsMake(orig.top, orig.left, 0, orig.right);
 }
@@ -119,6 +123,8 @@ BOOL isPIP;
 %hook UIKeyboardImpl
 +(UIEdgeInsets)deviceSpecificPaddingForInterfaceOrientation:(long long)arg1 inputMode:(id)arg2 {
 	UIEdgeInsets const orig = %orig;
+    // 3.9.36：精简手势(4) 使用系统原生键盘，不做底部抬高
+    if (gesturesMode == 4) return orig;
     if(!isNonLatinKeyboard) return UIEdgeInsetsMake(orig.top, 0, KeyboardHeight, 0);
     return UIEdgeInsetsMake(orig.top, orig.left, KeyboardHeight, orig.right);
 }
@@ -201,6 +207,7 @@ static void updatePrefs() {
         if (prefs) {
             enabled = boolValueForKeyOrDefault(@"Enabled", prefs, true);
             statusBarMode = intValueForKey(@"statusBarMode", prefs);
+            gesturesMode = intValueForKey(@"gesturesMode", prefs);
             screenMode = intValueForKey(@"screenMode", prefs);
             bottomInset = intValueForKey(@"bottomInset", prefs);
             KeyboardHeight = intValueForKey(@"bottomHeightKB", prefs);
@@ -277,7 +284,8 @@ static void updatePrefs() {
             if (isDarkKeyboard)
                 %init(DarkKeyBoard);
 
-            if (isHigherKeyboard)
+            // 3.9.36：精简手势(4) 不装底部抬高，键盘交还系统原生（hook 内另有透传兜底）
+            if (isHigherKeyboard && gesturesMode != 4)
                 %init(HigherKeyboard);
             else
                 %init(DefaultKeyboard);
