@@ -241,6 +241,13 @@ static void updatePrefs() {
 
 %ctor {
     @autoreleasepool {
+        // 3.9.41：iOS 15.5（iPhone14,6）是本插件唯一 arm64e + Dopamine 真机；前两台 arm64/palera1n 一直正常。
+        // 该机第三方 app 打开即闪退，且暂时拿不到崩溃日志。为一次性止血，在 arm64e 上不安装任何 app 侧 hook。
+        // 这是编译期判断：arm64 slice（前两台）完全不受影响；SpringBoard 侧横条/控制面板在 HalFiPadSB.dylib，也不受影响。
+        // 代价：该机 app 侧美化（safeArea、状态栏、键盘）暂时关闭，键盘恢复系统原生（顺带修掉“键盘被抬高”）。
+#if __arm64e__
+        return;
+#endif
         %init;
         updatePrefs();
         CFNotificationCenterAddObserver(
