@@ -88,6 +88,62 @@
 		</dict>
 		<dict>
 			<key>label</key>
+			<string>◦ Dock 栏屏幕底部的距离</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>0：原生位置；每 +1.0 上移 1pt，最多 50 档。Dock 背景与 Dock 图标联动上移。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<integer>50</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>dockBottomDistance</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
+			<string>◦ 翻页点距离底部的距离</string>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>footerText</key>
+			<string>独立调节：0 为原生位置，每 +1.0 上移 1pt，最多 50 档。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSliderCell</string>
+			<key>isSegmented</key>
+			<true/>
+			<key>default</key>
+			<real>0.0</real>
+			<key>max</key>
+			<integer>50</integer>
+			<key>min</key>
+			<integer>0</integer>
+			<key>showValue</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>key</key>
+			<string>pageDotsBottomDistance</string>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>label</key>
 			<string>◦ 后台卡片圆角</string>
 			<key>cell</key>
 			<string>PSGroupCell</string>

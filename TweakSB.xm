@@ -41,6 +41,8 @@ typedef struct SBIconCoordinate {
 NSInteger screenRound, appDockRound, appSwitcherRound;
 // Dock 背景板宽/高缩小档位：0=关闭(让背景延伸修复生效)，每档在原生基础上缩小 1pt
 NSInteger dockWidthReduce, dockHeightReduce;
+// 3.9.29：Dock 栏屏幕底部距离 / 翻页点距离底部，单位 pt（0=原生；每档上移 1pt，最多 50 档）
+NSInteger dockBottomDistance, pageDotsBottomDistance;
 NSInteger HomeBarWidth, HomeBarHeight, HomeBarRadius;
 NSInteger batteryColorMode, gesturesMode;
 
@@ -979,6 +981,30 @@ int applicationDidFinishLaunching;
 }
 %end
 
+// 3.9.29：Dock 栏屏幕底部距离 / 翻页点距离底部（各 0~50 档，每档上移 1pt）
+// 在系统原生布局 %orig 之后改 frame：系统每次都按原生 metrics 重新布局，我们只在其结果上
+// 统一上移，幂等不累积。移动整块 _dockView → 背景板与图标一起上下（联动）；_pageControl 独立。
+%hook SBRootFolderView
+- (void)layoutDockViewWithMetrics:(void *)arg1 {
+    %orig;
+    if (!enabled || dockBottomDistance <= 0) return;
+    UIView *dock = MSHookIvar<UIView *>(self, "_dockView");
+    if (!dock) return;
+    CGRect f = dock.frame;
+    f.origin.y -= (CGFloat)dockBottomDistance;
+    dock.frame = f;
+}
+- (void)layoutPageControlWithMetrics:(void *)arg1 {
+    %orig;
+    if (!enabled || pageDotsBottomDistance <= 0) return;
+    UIView *pc = MSHookIvar<UIView *>(self, "_pageControl");
+    if (!pc) return;
+    CGRect f = pc.frame;
+    f.origin.y -= (CGFloat)pageDotsBottomDistance;
+    pc.frame = f;
+}
+%end
+
 // Rounded Screen Corner
 %group RoundCorner
 @interface _UIRootWindow : UIView
@@ -1481,6 +1507,9 @@ static void updatePrefs() {
             // Dock 背景板宽/高缩小档位：0=关闭(让修复生效)，每档 1pt，最多 50 档
             dockWidthReduce = intValueForKey(@"dockWidthReduce", prefs);
             dockHeightReduce = intValueForKey(@"dockHeightReduce", prefs);
+            // Dock 栏屏幕底部距离 / 翻页点距离底部（pt，0=原生）
+            dockBottomDistance = intValueForKey(@"dockBottomDistance", prefs);
+            pageDotsBottomDistance = intValueForKey(@"pageDotsBottomDistance", prefs);
             appSwitcherRound = intValueForKey(@"appSwitcherRound", prefs);
             HomeBarWidth = intValueForKey(@"homeBarWidth", prefs);
             HomeBarHeight = intValueForKey(@"homeBarHeight", prefs);

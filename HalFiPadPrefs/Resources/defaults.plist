@@ -91,6 +91,10 @@
 	<integer>0</integer>
 	<key>dockHeightReduce</key>
 	<integer>0</integer>
+	<key>dockBottomDistance</key>
+	<integer>0</integer>
+	<key>pageDotsBottomDistance</key>
+	<integer>0</integer>
 	<key>appSwitcherRound</key>
 	<integer>0</integer>
 
