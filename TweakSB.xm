@@ -1020,8 +1020,9 @@ int applicationDidFinishLaunching;
 - (void)_updateIconListFrames {
     %orig;
     if (!enabled || !insetMasterEnabled || homeIconBottomDistance <= 0) return;
-    if (![self isKindOfClass:NSClassFromString(@"SBRootFolderView")]) return;
-    NSArray *lists = MSHookIvar<NSArray *>(self, "_iconListViews");
+    id obj = (id)self;
+    if (![obj isKindOfClass:NSClassFromString(@"SBRootFolderView")]) return;
+    NSArray *lists = MSHookIvar<NSArray *>(obj, "_iconListViews");
     if (![lists isKindOfClass:[NSArray class]]) return;
     for (UIView *lv in lists) {
         if (![lv isKindOfClass:[UIView class]]) continue;
