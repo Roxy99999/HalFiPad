@@ -68,15 +68,22 @@ static NSString *HFIconPath(NSString *name) {
 }
 
 - (void)toggleState {
-    NSDictionary *settings = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"];
+    NSString *path = @"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist";
+    NSDictionary *cur = [NSDictionary dictionaryWithContentsOfFile:path];
+    NSMutableDictionary *settings = cur ? [cur mutableCopy] : [NSMutableDictionary dictionary];
 
-    if (![settings[@"Enabled"] boolValue]) {
-        [settings setValue:[NSNumber numberWithBool:YES] forKey:@"Enabled"];
-    } else {
-        [settings setValue:[NSNumber numberWithBool:NO] forKey:@"Enabled"];
+    // 3.9.32：首次安装偏好文件尚不存在（或为空）时，先用 bundle 内 defaults.plist 铺满默认项，
+    // 避免只写入 Enabled 一个键，导致 gesturesMode/statusBarMode 等默认项缺失、其余设置全部失效
+    if (settings.count == 0) {
+        NSString *defPath = [[NSBundle bundleForClass:[HalFiPadRootListController class]] pathForResource:@"defaults" ofType:@"plist"];
+        NSDictionary *defs = defPath ? [NSDictionary dictionaryWithContentsOfFile:defPath] : nil;
+        if (defs) [settings addEntriesFromDictionary:defs];
     }
 
-    if ([settings writeToFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist" atomically:YES]) {
+    BOOL newValue = ![settings[@"Enabled"] boolValue];
+    settings[@"Enabled"] = @(newValue);
+
+    if ([settings writeToFile:path atomically:YES]) {
         [self respring];
     }
 }
@@ -192,8 +199,10 @@ static NSString *HFIconPath(NSString *name) {
 	[super viewDidLoad];
 
     // 按用户要求移除欢迎页面，直接进入设置项
+    // 3.9.32：键缺失（首次安装 / 旧文件未含 Enabled）时与 tweak 一致按「开启」显示
     NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:@"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"];
-    if ([prefs[@"Enabled"] boolValue])
+    id enabledValue = prefs[@"Enabled"];
+    if (enabledValue ? [enabledValue boolValue] : YES)
         [[self enableSwitch] setOn:YES animated:YES];
     else
         [[self enableSwitch] setOn:NO animated:YES];

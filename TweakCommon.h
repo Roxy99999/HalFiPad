@@ -77,5 +77,25 @@ static NSString *HFBundleResource(NSString *relative) {
     return [bases[0] stringByAppendingPathComponent:relative];
 }
 
+// 3.9.32：读取偏好 = defaults.plist 打底 + 用户偏好覆盖（用户值优先，缺失键回落到默认值）。
+// 修复：全新安装时若偏好文件已存在但只含被改过的少数键（例如设置页控件先写入了单个键），
+// 旧逻辑不会再拷 defaults，Enabled / gesturesMode / statusBarMode 等默认项全部丢失 → 所有设置都不生效。
+static NSDictionary *HFLoadMergedPrefs(void) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *path = HFPREFS_PATH;
+    NSString *pathDefault = HFBundleResource(@"defaults.plist");
+    if (![fm fileExistsAtPath:path]) {
+        [fm copyItemAtPath:pathDefault toPath:path error:nil];
+    }
+    NSDictionary *defs = [NSDictionary dictionaryWithContentsOfFile:pathDefault];
+    NSDictionary *user = [NSDictionary dictionaryWithContentsOfFile:path];
+    if (defs && user) {
+        NSMutableDictionary *merged = [defs mutableCopy];
+        [merged addEntriesFromDictionary:user];
+        return merged;
+    }
+    return user ?: defs;
+}
+
 //Enable Tweak
 BOOL enabled;

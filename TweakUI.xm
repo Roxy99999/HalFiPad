@@ -197,15 +197,9 @@ static bool appID(NSString *keyString) {
 // Tweak handle
 static void updatePrefs() {
     @autoreleasepool {
-        NSString *path = HFPREFS_PATH;
-        NSString *pathDefault = HFBundleResource(@"defaults.plist");
-        NSFileManager *fileManager = [NSFileManager defaultManager];
-        if (![fileManager fileExistsAtPath:path]) {
-            [fileManager copyItemAtPath:pathDefault toPath:path error:nil];
-        }
-        NSDictionary const *prefs = [[NSDictionary alloc] initWithContentsOfFile:path];
+        NSDictionary const *prefs = HFLoadMergedPrefs();
         if (prefs) {
-            enabled = boolValueForKey(@"Enabled", prefs);
+            enabled = boolValueForKeyOrDefault(@"Enabled", prefs, true);
             statusBarMode = intValueForKey(@"statusBarMode", prefs);
             screenMode = intValueForKey(@"screenMode", prefs);
             bottomInset = intValueForKey(@"bottomInset", prefs);
