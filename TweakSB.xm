@@ -506,8 +506,30 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 - (id)grabberView;
 @end
 
+// 锁屏（3.9.39 修复）：
+// CSCoverSheetViewController -viewDidLoad 里只有在 SBFEffectiveHomeButtonType()==2 时才创建
+// CSTeachableMomentsContainerViewController —— 精简手势下该容器整个都不会被创建，
+// 所以只 hook 容器自己的 init/loadView 永远等不到它。这里把锁屏 VC 的 viewDidLoad/loadView
+// 也包进伪装窗口，让容器和里面的 CSHomeAffordanceViewController 按原生全面屏流程完整创建。
+%hook CSCoverSheetViewController
+- (void)loadView {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+}
+
+- (void)viewDidLoad {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+}
+%end
+
 // 锁屏：CSTeachableMomentsContainerViewController 负责创建并挂载 CSHomeAffordanceViewController。
-// 包住 init / loadView（及 viewDidLoad 兜底），让其内部的 SBFEffectiveHomeButtonType() 看到 2。
+// 包住 init / loadView / viewDidLoad / aggregateAppearance，让其内部的
+// SBFEffectiveHomeButtonType() 看到 2（派发横条样式也在窗口内完成）。
 %hook CSTeachableMomentsContainerViewController
 - (id)init {
     BOOL force = isHomeBarLS;
@@ -525,6 +547,13 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 }
 
 - (void)viewDidLoad {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+}
+
+- (void)aggregateAppearance:(id)appearance {
     BOOL force = isHomeBarLS;
     if (force) hfForceHomeButtonTypeCount++;
     %orig;
