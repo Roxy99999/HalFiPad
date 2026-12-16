@@ -50,6 +50,20 @@
 			<key>cellClass</key>
 			<string>HalFiPadSwitchCell</string>
 			<key>label</key>
+			<string>◦ 控制面板</string>
+			<key>key</key>
+			<string>homeBarCC</string>
+			<key>defaults</key>
+			<string>com.hius.HalFiPadPrefs</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.hius.HalFiPadPrefs.settingschanged</string>
+		</dict>
+		<dict>
+			<key>cellClass</key>
+			<string>HalFiPadSwitchCell</string>
+			<key>label</key>
 			<string>◦ 自定义尺寸</string>
 			<key>key</key>
 			<string>homeBarCustom</string>

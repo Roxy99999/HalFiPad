@@ -57,6 +57,8 @@
 	<false/>
 	<key>homeBarLS</key>
 	<false/>
+	<key>homeBarCC</key>
+	<false/>
 	<key>homeBarCustom</key>
 	<false/>
 	<key>homeBarWidth</key>

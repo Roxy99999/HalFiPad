@@ -84,6 +84,18 @@ BOOL isiPadMultitask, isNewGridSwitcher;
 
 //General
 BOOL isEdgeProtect, isHomeBarAutoHide, isHomeBarSB, isHomeBarLS, isHomeBarCustom;
+// 3.9.38：控制中心（控制面板）也显示底部横条
+BOOL isHomeBarCC;
+// 3.9.38：局部强制「有效 Home 键类型=2」计数。
+// 锁屏横条挂载(CSTeachableMomentsContainerViewController loadView) 与 控制中心横条视图
+// (SBBarSwipeAffordanceView) 都由 SBFEffectiveHomeButtonType()==2 门控（其底层走 BSPlatform -homeButtonType）。
+// 精简手势(gesturesMode==4) 下 BSPlatform 走 %orig(1)，于是系统根本不创建这两处横条。
+// 仅在下列方法的执行期间临时让 BSPlatform -homeButtonType 返回 2，让系统按全面屏原生流程
+// 创建/挂载横条；其余时刻保持精简手势的原生布局（状态栏/安全区/键盘都不受影响）。
+static int hfForceHomeButtonTypeCount = 0;
+// 当前是否处于 SBControlCenterController -init 内（用于识别控制中心自己的 SBBarSwipeAffordanceView）
+static int hfInCCInitCount = 0;
+static char kHFCCAffordanceKey;
 BOOL isCCStatusbar, isCCGrabber, isCCAnimation, isNoBreadcrumb;
 BOOL isiPXCombination, isReachability, isLSShortcuts, isPadLock;
 // 3.9.21 控制中心状态栏动画起始高度(pt)：竖屏/横屏各自可调，下拉与收起共用同一数值
@@ -131,6 +143,8 @@ BOOL isMakeSBClean, isMoreIconDock, isReduceRows, isSwipeScreenshot;
 //Enable Gestures
 %hook BSPlatform
 - (NSInteger)homeButtonType {
+    // 3.9.38：仅锁屏容器/控制中心横条创建期间临时伪装全面屏（见 hfForceHomeButtonTypeCount 注释）
+    if (hfForceHomeButtonTypeCount > 0) return 2;
     if (gesturesMode == 4 || gesturesMode == 0) return %orig;
     return 2;
 }
@@ -476,6 +490,101 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 %hook SBReachabilityManager
 -(BOOL)gestureRecognizerShouldBegin:(id)arg1 {
     return isReachability;
+}
+%end
+
+// ============ 3.9.38 锁屏 / 控制中心底部横条（精简手势下也生效） ============
+// 原理：锁屏横条挂载与 CC 横条视图都按 SBFEffectiveHomeButtonType()==2 创建；
+// 精简手势(gesturesMode==4) 下 BSPlatform -homeButtonType 返回真实 Home 键(1)，
+// 系统便完全不创建横条 —— 开关开了也没用。这里只在构建这两个界面期间临时伪装 type=2。
+
+@interface SBHomeGrabberView : UIView
+- (void)setHidden:(BOOL)hidden forReason:(id)reason withAnimationSettings:(id)settings;
+@end
+
+@interface SBBarSwipeAffordanceView : UIView
+- (id)grabberView;
+@end
+
+// 锁屏：CSTeachableMomentsContainerViewController 负责创建并挂载 CSHomeAffordanceViewController。
+// 包住 init / loadView（及 viewDidLoad 兜底），让其内部的 SBFEffectiveHomeButtonType() 看到 2。
+%hook CSTeachableMomentsContainerViewController
+- (id)init {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    id r = %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+    return r;
+}
+
+- (void)loadView {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+}
+
+- (void)viewDidLoad {
+    BOOL force = isHomeBarLS;
+    if (force) hfForceHomeButtonTypeCount++;
+    %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+}
+%end
+
+// 控制中心「控制面板」开关：
+//  1) SBControlCenterController -init 期间按需伪装 type=2（让 CC 自己也按全面屏流程准备横条容器）；
+//  2) 其内部创建的 SBBarSwipeAffordanceView（CC 专属横条容器）打关联标记；
+//  3) 创建横条视图时伪装 type=2，让系统原生创建 SBHomeGrabberView（否则精简手势下 grabberView 为 nil）；
+//  4) 开关关闭时，仅对 CC 专属实例追加一个隐藏原因（隐藏原因集合非空即隐藏，不影响手势/其它界面）。
+%hook SBControlCenterController
+- (id)init {
+    if (isHomeBarCC) hfForceHomeButtonTypeCount++;
+    hfInCCInitCount++;
+    id r = %orig;
+    hfInCCInitCount--;
+    if (isHomeBarCC) hfForceHomeButtonTypeCount--;
+    return r;
+}
+%end
+
+%hook SBBarSwipeAffordanceView
+- (id)initWithFrame:(CGRect)frame systemGestureManager:(id)mgr enableGestures:(BOOL)en {
+    BOOL inCC = (hfInCCInitCount > 0);
+    BOOL force = (inCC && isHomeBarCC);
+    if (force) hfForceHomeButtonTypeCount++;
+    id r = %orig;
+    if (force) hfForceHomeButtonTypeCount--;
+    if (r && inCC) objc_setAssociatedObject(r, &kHFCCAffordanceKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    return r;
+}
+
+- (void)setDelegate:(id)delegate {
+    %orig;
+    if (delegate && [delegate isKindOfClass:NSClassFromString(@"SBControlCenterController")]) {
+        objc_setAssociatedObject(self, &kHFCCAffordanceKey, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    }
+}
+
+- (void)_activate {
+    %orig;
+    if (objc_getAssociatedObject(self, &kHFCCAffordanceKey)) {
+        SBHomeGrabberView *g = (SBHomeGrabberView *)[self grabberView];
+        if (g) {
+            if (!isHomeBarCC)
+                [g setHidden:YES forReason:@"HalFiPadControlCenter" withAnimationSettings:nil];
+            else
+                [g setHidden:NO forReason:@"HalFiPadControlCenter" withAnimationSettings:nil];
+        }
+    }
+}
+
+- (void)_updateHomeAffordanceVisibility {
+    %orig;
+    if (objc_getAssociatedObject(self, &kHFCCAffordanceKey) && !isHomeBarCC) {
+        SBHomeGrabberView *g = (SBHomeGrabberView *)[self grabberView];
+        if (g) [g setHidden:YES forReason:@"HalFiPadControlCenter" withAnimationSettings:nil];
+    }
 }
 %end
 %end
@@ -853,14 +962,18 @@ int applicationDidFinishLaunching;
 %end
 
 // No HomeBar LS
+// 3.9.38：改为运行时按 isHomeBarLS 放行（默认关→拦截；开启锁屏→透传原生挂载）。
+// 这样无需等下次重启用户空间，只要锁屏容器重建即可生效，也避免锁屏开关与 HomeBar 组互相依赖。
 %group NoHomeBarLS
 %hook CSTeachableMomentsContainerView
 -(void)setHomeAffordanceContainerView:(UIView *)arg1 {
-    return;
+    if (!isHomeBarLS) return;
+    %orig;
 }
 
 -(void)setHomeAffordanceView:(UIView *)arg1 {
-    return;
+    if (!isHomeBarLS) return;
+    %orig;
 }
 %end
 %end
@@ -1588,6 +1701,7 @@ static void updatePrefs() {
             isHomeBarAutoHide = boolValueForKey(@"homeBarAutoHide", prefs);
             isHomeBarSB = boolValueForKey(@"homeBarSB", prefs);
             isHomeBarLS = boolValueForKey(@"homeBarLS", prefs);
+            isHomeBarCC = boolValueForKey(@"homeBarCC", prefs);
             isHomeBarCustom = boolValueForKey(@"homeBarCustom", prefs);
             isLSShortcuts = boolValueForKey(@"lsShortcuts", prefs);
             isNoBreadcrumb = boolValueForKey(@"noBreadcrumb", prefs);
@@ -1715,20 +1829,24 @@ static void updatePrefs() {
             if (isReduceRows) %init(ReduceRows);
             if (isLandscapeLock) %init(LandscapeLock);
 
-            // Home Bar
+            // HomeBar
             if (isHomeBarAutoHide) {
                 isHomeBarSB = YES;
             }
 
-            if (!isHomeBarLS) {
-                %init(NoHomeBarLS);
-                if (!isHomeBarSB) %init(NoHomeBar);
-            } else {
-                %init(HomeBar);
+            // 3.9.38：三处横条（应用内 / 锁屏 / 控制面板）各自独立：
+            //  - NoHomeBarLS 始终装入，内部按 isHomeBarLS 决定拦截还是放行锁屏挂载；
+            //  - HomeBar 始终装入，isEnabled 实时返回 isHomeBarSB（原版只在锁屏开启时才装，
+            //    精简手势下应用内开关会因原生 enabled=NO 而无效）；
+            //  - 任一横条开启时不能装 NoHomeBar（setHeight:0 会把横条整体抹掉）。
+            BOOL const anyHomeBar = (isHomeBarSB || isHomeBarLS || isHomeBarCC);
+            %init(NoHomeBarLS);
+            %init(HomeBar);
+            if (!anyHomeBar) {
+                %init(NoHomeBar);
             }
-
-            if (isHomeBarSB || isHomeBarLS) {
-                if (isHomeBarCustom) %init(HomeBarCustom);
+            if (anyHomeBar && isHomeBarCustom) {
+                %init(HomeBarCustom);
             }
 
             if (isNoSwipeKeyboard) {
