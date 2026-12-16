@@ -605,14 +605,21 @@ void resetTouch(SBHomeGesturePanGestureRecognizer *self, NSSet *touches, id even
 %hook CSTeachableMomentsContainerView
 - (void)_layoutControlCenterGrabberAndGlyph {
     %orig;
+    // 3.9.31（iOS 15.8.x 兼容）：私有抓取条子视图若被系统改名/缺失就跳过，避免 unrecognized selector 把 SpringBoard 带崩
+    if (![self respondsToSelector:@selector(controlCenterGrabberEffectContainerView)] ||
+        ![self respondsToSelector:@selector(controlCenterGrabberView)] ||
+        ![self respondsToSelector:@selector(controlCenterGlyphView)]) return;
+    UIView *effectView = self.controlCenterGrabberEffectContainerView;
+    UIView *grabberView = self.controlCenterGrabberView;
+    UIView *glyphView = self.controlCenterGlyphView;
     if (statusBarMode == 3) {
-        self.controlCenterGrabberEffectContainerView.frame = CGRectMake(self.frame.size.width - 73,36,46,2.5);
-        self.controlCenterGrabberView.frame = CGRectMake(0,0,46,2.5);
-        self.controlCenterGlyphView.frame = CGRectMake(315,45,16.6,19.3);
+        effectView.frame = CGRectMake(self.frame.size.width - 73,36,46,2.5);
+        grabberView.frame = CGRectMake(0,0,46,2.5);
+        glyphView.frame = CGRectMake(315,45,16.6,19.3);
     } else {
-        self.controlCenterGrabberEffectContainerView.frame = CGRectMake(self.frame.size.width - 75.5,24,60.5,2.5);
-        self.controlCenterGrabberView.frame = CGRectMake(0,0,60.5,2.5);
-        self.controlCenterGlyphView.frame = CGRectMake(320,35,16.6,19.3);
+        effectView.frame = CGRectMake(self.frame.size.width - 75.5,24,60.5,2.5);
+        grabberView.frame = CGRectMake(0,0,60.5,2.5);
+        glyphView.frame = CGRectMake(320,35,16.6,19.3);
     }
 }
 %end

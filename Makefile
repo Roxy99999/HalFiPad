@@ -1,4 +1,4 @@
-# HalFiPad iOS 15.4.1 / Dopamine rootless (arm64 + arm64e)
+# HalFiPad iOS 15.0–15.8.8 / rootless (Dopamine / RootHide / palera1n), arm64 + arm64e
 THEOS_PACKAGE_SCHEME = rootless
 TARGET := iphone:clang:latest:15.0
 ARCHS = arm64 arm64e

@@ -1,9 +1,9 @@
 Package: com.hius.halfipad
 Name: HalFiPad (iOS 15 适配版)
 Depends: mobilesubstrate, preferenceloader
-Version: 3.9.30
+Version: 3.9.31
 Architecture: iphoneos-arm64
 Maintainer: Roxy99999
 Author: Roxy99999
-Description: 让非全面屏 iPhone 获得全面屏手势、状态栏样式、开关应用模糊、Dock/圆角等完整功能。 iOS 15.4.1 / Dopamine rootless (arm64 + arm64e) 适配版。原作者 Hius。
+Description: 让非全面屏 iPhone 获得全面屏手势、状态栏样式、开关应用模糊、Dock/圆角等完整功能。iOS 15 全版本 (15.0–15.8.8) 适配版，rootless (Dopamine / RootHide / palera1n)，arm64 + arm64e。原作者 Hius。
 Section: Tweaks

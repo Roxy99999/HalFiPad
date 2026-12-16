@@ -28,16 +28,46 @@ static bool boolValueForKeyOrDefault(NSString *key, NSDictionary const *prefs, b
 // 用户偏好文件：/User 是 /var/mobile 的软链，rootless / 隐根下均有效
 #define HFPREFS_PATH @"/var/mobile/Library/Preferences/com.hius.HalFiPadPrefs.plist"
 
+// 3.9.31（iOS 15.8.x 兼容）：从本 tweak 实际加载位置反推越狱根（如 /var/jb）。
+// palera1n rootless（iOS 15.8.8 常见越狱）与 Dopamine/RootHide 的 dylib 都装在
+// <jbroot>/Library/MobileSubstrate/DynamicLibraries/ 下，上溯到 Library 的父目录即可。
+#import <dlfcn.h>
+static NSString *HFJailbreakRoot(void) {
+    static NSString *root = nil;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        Dl_info info;
+        if (dladdr((void *)&HFJailbreakRoot, &info) == 0 || !info.dli_fname) return;
+        NSString *p = [NSString stringWithUTF8String:info.dli_fname];
+        if (!p) return;
+        NSString *dir = [p stringByDeletingLastPathComponent]; // DynamicLibraries
+        for (int i = 0; i < 5 && dir.length > 0; i++) {
+            if ([[dir lastPathComponent] isEqualToString:@"Library"]) {
+                root = [dir stringByDeletingLastPathComponent];
+                break;
+            }
+            NSString *up = [dir stringByDeletingLastPathComponent];
+            if ([up isEqualToString:dir]) break;
+            dir = up;
+        }
+    });
+    return root;
+}
+
 // bundle 内资源（defaults.plist / icon）在 rootless 下位于 /var/jb，隐根下路径随机。
 // 依次探测候选路径，找到第一个存在的文件；全部找不到时返回首个候选。
 static NSString *HFBundleResource(NSString *relative) {
     static NSArray *bases = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        bases = @[
-            @"/var/jb/Library/PreferenceBundles/HalFiPadPrefs.bundle",
-            @"/Library/PreferenceBundles/HalFiPadPrefs.bundle"
-        ];
+        NSMutableArray *list = [NSMutableArray array];
+        NSString *root = HFJailbreakRoot();
+        if (root.length) {
+            [list addObject:[root stringByAppendingPathComponent:@"Library/PreferenceBundles/HalFiPadPrefs.bundle"]];
+        }
+        [list addObject:@"/var/jb/Library/PreferenceBundles/HalFiPadPrefs.bundle"];
+        [list addObject:@"/Library/PreferenceBundles/HalFiPadPrefs.bundle"];
+        bases = [list copy];
     });
     NSFileManager *fm = [NSFileManager defaultManager];
     for (NSString *base in bases) {
